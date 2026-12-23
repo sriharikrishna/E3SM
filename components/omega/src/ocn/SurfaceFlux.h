@@ -32,11 +32,11 @@ KOKKOS_INLINE_FUNCTION Real sfcHeatFluxWithoutMassEnthalpy(
       Kokkos::printf("SurfaceFlux: invalid freezing salinity %lg at cell %d "
                      "(ocean salinity=%lg, sea-ice freshwater flux=%lg, "
                      "sea-ice salt flux=%lg, pressure=%lg dbar)\n",
-                     static_cast<double>(SaSeaIce), ICell,
-                     static_cast<double>(SaTop),
-                     static_cast<double>(SeaIceFreshWaterFlux(ICell)),
-                     static_cast<double>(SeaIceSaltFlux(ICell)),
-                     static_cast<double>(PTopDb));
+                     castTo<double>(SaSeaIce), ICell,
+                     castTo<double>(SaTop),
+                     castTo<double>(SeaIceFreshWaterFlux(ICell)),
+                     castTo<double>(SeaIceSaltFlux(ICell)),
+                     castTo<double>(PTopDb));
       Kokkos::abort(
           "SurfaceFlux: TEOS-10 freezing requires nonnegative salinity");
    }

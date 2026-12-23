@@ -274,7 +274,7 @@ class TransectAccumulatorOp : public AnalysisOperator {
       // avoids a direct MPI_Allreduce call here.
       std::vector<R8> LocalLevels(VertSize);
       for (I4 K = 0; K < VertSize; ++K)
-         LocalLevels[K] = static_cast<R8>(LocalAccumHost(K));
+         LocalLevels[K] = castTo<R8>(LocalAccumHost(K));
 
       std::vector<R8> GlobalLevels = globalSum(LocalLevels, Comm);
 

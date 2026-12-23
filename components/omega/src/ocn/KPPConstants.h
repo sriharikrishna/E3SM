@@ -27,11 +27,11 @@ namespace OMEGA::KPP {
 
 /// Transition zeta for momentum: below this value, strongly-unstable formula
 /// is used. Default: -0.2 (CVMix default).
-constexpr Real ZetaM = -0.2_Real;
+constexpr ConstReal ZetaM = -0.2_Real;
 
 /// Transition zeta for scalars: below this value, strongly-unstable formula
 /// is used. Default: -1.0 (CVMix default).
-constexpr Real ZetaS = -1.0_Real;
+constexpr ConstReal ZetaS = -1.0_Real;
 
 // The four constants below are fixed by requiring the strongly-unstable
 // branch to match the weakly-unstable branch in value at the transition zeta.
@@ -39,38 +39,38 @@ constexpr Real ZetaS = -1.0_Real;
 // field data for the surface layer under varying forcing conditions
 //
 /// a_m = (1-16*ZetaM)^{-0.25} * (1 - 4*ZetaM)
-constexpr Real AMoM = 1.2573615702_Real;
+constexpr ConstReal AMoM = 1.2573615702_Real;
 /// c_m = (1-16*ZetaM)^{-0.25} * 12
-constexpr Real CMoM = 8.3824104679_Real;
+constexpr ConstReal CMoM = 8.3824104679_Real;
 
 /// a_s = sqrt(1-16*ZetaS) * (1 + 8*ZetaS)  (can be negative)
-constexpr Real AMoS = -28.8617393793_Real;
+constexpr ConstReal AMoS = -28.8617393793_Real;
 /// c_s = 24 * sqrt(1-16*ZetaS)
-constexpr Real CMoS = 98.9545350148_Real;
+constexpr ConstReal CMoS = 98.9545350148_Real;
 
 /// Surface value of the momentum shape function (dimensionless)
-constexpr Real HuOn = 0.03;
+constexpr ConstReal HuOn = 0.03;
 
 /// Floor on friction velocity (m/s). Keeps the turbulent velocity scales and
 /// the Monin-Obukhov length finite in near-calm conditions.
-constexpr Real MinUStar = 1.0e-4;
+constexpr ConstReal MinUStar = 1.0e-4;
 
 // ===========================================================================
 // Numerical Safeguards
 // ===========================================================================
 
 /// Generic tolerance for zero checks and degenerate geometric intervals
-constexpr Real NumericalTolerance = 1.0e-12_Real;
+constexpr ConstReal NumericalTolerance = 1.0e-12_Real;
 
 /// Effectively nonzero denominator used where no physical floor is intended
-constexpr Real Tiny = 1.0e-20_Real;
+constexpr ConstReal Tiny = 1.0e-20_Real;
 
 /// Minimum unresolved turbulent shear squared (m^2/s^2) in the bulk Ri
 /// denominator
-constexpr Real MinUnresolvedShearSq = 1.0e-10_Real;
+constexpr ConstReal MinUnresolvedShearSq = 1.0e-10_Real;
 
 /// Minimum Stokes drift (m/s) used to keep the Langmuir number finite
-constexpr Real MinStokesDrift = 1.0e-8_Real;
+constexpr ConstReal MinStokesDrift = 1.0e-8_Real;
 
 // ==========================================================================
 // Ocean Surface Boundary Layer (OSBL) Parameters
@@ -81,16 +81,16 @@ constexpr Real MinStokesDrift = 1.0e-8_Real;
 ///
 /// Critical bulk Richardson number defining the OSBL base
 /// REFERENCES: Large et al. (1994) Eq. (21)
-constexpr Real CriticalRi = 0.25;
+constexpr ConstReal CriticalRi = 0.25;
 
 /// Minimum OSBL depth under sea ice (m), applied above IceSuppressThresh
-constexpr Real MinOSBLUnderIce = 5.0;
+constexpr ConstReal MinOSBLUnderIce = 5.0;
 
 /// Ice fraction above which Langmuir enhancement is disabled
-constexpr Real IceFracThresh = 0.05;
+constexpr ConstReal IceFracThresh = 0.05;
 
 /// Ice fraction above which the minimum OSBL depth is enforced
-constexpr Real IceSuppressThresh = 0.15;
+constexpr ConstReal IceSuppressThresh = 0.15;
 
 // ==========================================================================
 // Surface Layer Parameters
@@ -99,11 +99,11 @@ constexpr Real IceSuppressThresh = 0.15;
 /// Surface layer extent as a fraction of the trial OSBL depth (epsilon in
 /// Large et al. 1994). Reference values entering the bulk Richardson number
 /// are averaged over the top SurfaceLayerExtent * d of the column.
-constexpr Real SurfaceLayerExtent = 0.1;
+constexpr ConstReal SurfaceLayerExtent = 0.1;
 
 /// Empirical convective velocity coefficient in the turbulent velocity scale
 /// w_s = (u*^3 + ConvectiveVelFac * max(-B_0,0) * h)^(1/3)
-constexpr Real ConvectiveVelFac = 0.35;
+constexpr ConstReal ConvectiveVelFac = 0.35;
 
 // ==========================================================================
 // KPP Shape and Stability Functions

@@ -297,7 +297,7 @@ void Tendencies::readConfig(Config *OmegaConfig ///< [in] Omega config
    CHECK_ERROR_ABORT(
        Err, "Tendencies: BottomDragTendency Type not found in TendConfig");
 
-   Real BottomDragCoeff = 0.0_PassiveReal;
+   Real BottomDragCoeff = 0.0_Real;
    BottomDragCoeff.setGradient(1.0);
    Err += BottomDragConfig.get("BottomDragCoeff", BottomDragCoeff);
    CHECK_ERROR_ABORT(Err, "Tendencies: BottomDragTendency BottomDragCoeff not "
@@ -380,15 +380,8 @@ void Tendencies::readConfig(Config *OmegaConfig ///< [in] Omega config
           "requires surface tracer forcing to be enabled.");
    }
 
-   Err += TendConfig->get("BottomDragCoeff", this->BottomDrag.Coeff);
-   this->BottomDrag.Coeff.setGradient(1.0);
-   CHECK_ERROR_ABORT(Err,
-                     "Tendencies: BottomDragCoeff not found in TendConfig");
-
-   Err += TendConfig->get("TracerHorzAdvTendencyEnable",
-                          this->TracerHorzAdv.Enabled);
-   CHECK_ERROR_ABORT(
-       Err, "Tendencies: TracerHorzAdvTendencyEnable not found in TendConfig");
+   this->SfcTracerForcing.IncludeShortWaveHeatFlux =
+       !this->PenetratingShortwave.Enabled;
 
    if (this->TracerDiffusion.Enabled) {
       Err += TendConfig.get("EddyDiff2", this->TracerDiffusion.EddyDiff2);

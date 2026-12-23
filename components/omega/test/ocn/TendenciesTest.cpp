@@ -319,7 +319,7 @@ int testTendencies() {
    const Real NormVelTendDelta =
        sum(NormalVelocityTendDiff, Mesh->NEdgesOwned, VCoord->MinLayerEdgeBot,
            VCoord->MaxLayerEdgeTop);
-   constexpr Real DeltaATol = 1e-12_Real;
+   constexpr ConstReal DeltaATol = 1e-12_Real;
    if (!Kokkos::isfinite(NormVelTendDelta) ||
        isApprox(NormVelTendDelta, 0._Real, 0._Real, DeltaATol)) {
       Err++;
@@ -461,7 +461,7 @@ int testTendencies() {
       const Real SaltDelta   = sum(SaltTracerTendDiff, Mesh->NCellsOwned,
                                    VCoord->MinLayerCell, VCoord->MaxLayerCell);
 
-      constexpr Real FrazilDeltaATol = 1e-12_Real;
+      constexpr ConstReal FrazilDeltaATol = 1e-12_Real;
       if (!Kokkos::isfinite(PseudoDelta) ||
           isApprox(PseudoDelta, 0._Real, 0._Real, FrazilDeltaATol)) {
          Err++;
@@ -680,8 +680,8 @@ int testSfcTracerForcing() {
    const Real ComputedSaltTend =
        TracerTendH(SaltIndex, ICellTest, KTop) - BaselineSaltTend;
 
-   constexpr Real RelTol = 1.0e-10_Real;
-   constexpr Real AbsTol = 1.0e-12_Real; // flux precision is ~e-15
+   constexpr ConstReal RelTol = 1.0e-10_Real;
+   constexpr ConstReal AbsTol = 1.0e-12_Real; // flux precision is ~e-15
 
    if (!isApprox(ComputedTempTend, ExpectedTempTend, RelTol, AbsTol)) {
       Err++;
@@ -990,8 +990,8 @@ int testSfcThicknessForcing() {
    const Real ComputedThickTend =
        PseudoThicknessTendH(ICellTest, KTop) - BaselineThickTend;
 
-   constexpr Real RelTol = 1.0e-10_Real;
-   constexpr Real AbsTol = 1.0e-12_Real;
+   constexpr ConstReal RelTol = 1.0e-10_Real;
+   constexpr ConstReal AbsTol = 1.0e-12_Real;
 
    // Check thickness tendency
    if (!isApprox(ComputedThickTend, ExpectedThickTend, RelTol, AbsTol)) {

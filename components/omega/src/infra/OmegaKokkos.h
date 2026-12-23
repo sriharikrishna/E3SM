@@ -98,6 +98,11 @@ template <> struct Array1D<R4> {
 template <> struct Array1D<R8> {
    using type = Array1DR8;
 };
+#ifdef USE_CODIPACK
+template <> struct Array1D<Real> {
+   using type = Array1DReal;
+};
+#endif
 
 template <typename T> struct Array2D;
 template <> struct Array2D<I4> {
@@ -112,6 +117,11 @@ template <> struct Array2D<R4> {
 template <> struct Array2D<R8> {
    using type = Array2DR8;
 };
+#ifdef USE_CODIPACK
+template <> struct Array2D<Real> {
+   using type = Array2DReal;
+};
+#endif
 
 template <typename T> struct Array3D;
 template <> struct Array3D<I4> {
@@ -126,6 +136,11 @@ template <> struct Array3D<R4> {
 template <> struct Array3D<R8> {
    using type = Array3DR8;
 };
+#ifdef USE_CODIPACK
+template <> struct Array3D<Real> {
+   using type = Array3DReal;
+};
+#endif
 
 template <typename T> struct Array4D;
 template <> struct Array4D<I4> {
@@ -140,6 +155,11 @@ template <> struct Array4D<R4> {
 template <> struct Array4D<R8> {
    using type = Array4DR8;
 };
+#ifdef USE_CODIPACK
+template <> struct Array4D<Real> {
+   using type = Array4DReal;
+};
+#endif
 
 template <typename T> struct Array5D;
 template <> struct Array5D<I4> {
@@ -154,6 +174,11 @@ template <> struct Array5D<R4> {
 template <> struct Array5D<R8> {
    using type = Array5DR8;
 };
+#ifdef USE_CODIPACK
+template <> struct Array5D<Real> {
+   using type = Array5DReal;
+};
+#endif
 
 // Helper aliases for cleaner syntax
 template <typename T> using Array1D_t = typename Array1D<T>::type;

@@ -1076,7 +1076,7 @@ void testInteriorSnapshotForMatchBoth() {
    // merged VertDiff/VertVisc.
    deepCopy(BruntVaisalaFreqSqCell, -1.0_Real);
 
-   constexpr Real TestConvDiff              = 2.0_Real;
+   constexpr ConstReal TestConvDiff              = 2.0_Real;
    TestVertMix->ComputeVertMixConv.Enabled  = true;
    TestVertMix->ComputeVertMixConv.ConvDiff = TestConvDiff;
    TestVertMix->ComputeVertMixShear.Enabled = true;

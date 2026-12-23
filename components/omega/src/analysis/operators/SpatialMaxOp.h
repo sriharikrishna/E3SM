@@ -160,18 +160,35 @@ template <typename ArrayT> class SpatialMaxOp : public AnalysisOperator {
          // For 1D arrays, use horizontal-only mask (k=0 column of 2D mask)
          // Copy to contiguous 1D array to avoid LayoutStride incompatibility
          if (Mask1D.size() == 0)
-            Mask1D = Array1D_t<Real>("Mask1D", MaskArray.extent(0));
+            Mask1D = Array1D_t<PassiveType_t<Real>>("Mask1D", MaskArray.extent(0));
 
          auto LocalMaskArray = MaskArray;
          auto LocalMask1D    = Mask1D;
          parallelFor(
              {static_cast<I4>(MaskArray.extent(0))},
-             KOKKOS_LAMBDA(int I) { LocalMask1D(I) = LocalMaskArray(I, 0); });
+             KOKKOS_LAMBDA(int I) {
+                LocalMask1D(I) = passive(LocalMaskArray(I, 0));
+             });
 
          SpatialMax = globalMaskedMax(InputData, Mask1D, Comm, &IndxRange);
       } else {
          // For 2D+ arrays, use full 2D mask
+         // The mask is a 0/1 weight: use a passive copy under CoDiPack
+#ifdef USE_CODIPACK
+         Array2D_t<PassiveReal> PassiveMask("PassiveMask",
+                                            MaskArray.extent(0),
+                                            MaskArray.extent(1));
+         auto LocalMaskArray = MaskArray;
+         parallelFor(
+             {static_cast<I4>(MaskArray.extent(0)),
+              static_cast<I4>(MaskArray.extent(1))},
+             KOKKOS_LAMBDA(int I, int K) {
+                PassiveMask(I, K) = passive(LocalMaskArray(I, K));
+             });
+         SpatialMax = globalMaskedMax(InputData, PassiveMask, Comm, &IndxRange);
+#else
          SpatialMax = globalMaskedMax(InputData, MaskArray, Comm, &IndxRange);
+#endif
       }
 
       // Write result to output array
@@ -195,7 +212,7 @@ template <typename ArrayT> class SpatialMaxOp : public AnalysisOperator {
    /// Contiguous 1D mask for horizontal-only operations (1D inputs).
    /// Stores k=0 column of the 2D mask. Allocated lazily on first compute
    /// to avoid LayoutStride subviews incompatible with reduction functions.
-   Array1D_t<Real> Mask1D;
+   Array1D_t<PassiveType_t<Real>> Mask1D;
 
 }; // end class SpatialMaxOp
 

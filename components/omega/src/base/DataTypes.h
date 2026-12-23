@@ -56,9 +56,31 @@ using Real = double;
 #endif
 
 #ifdef USE_CODIPACK
-// user-defined literal for generic reals
-KOKKOS_INLINE_FUNCTION constexpr long double operator""_Real(long double x) {
-   return x;
+/// Type for compile-time constants. CoDiPack active types are not literal
+/// types and cannot be constexpr; constants carry no derivative anyway.
+using ConstReal = PassiveReal;
+#else
+using ConstReal = Real;
+#endif
+
+/// Maps a scalar type to its passive (non-AD) counterpart: Real -> PassiveReal
+/// under CoDiPack, identity otherwise. Used where a type-generic code path
+/// needs a literal type (constexpr fill values, metadata).
+template <typename T> struct PassiveType {
+   using type = T;
+};
+#ifdef USE_CODIPACK
+template <> struct PassiveType<Real> {
+   using type = PassiveReal;
+};
+#endif
+template <typename T> using PassiveType_t = typename PassiveType<T>::type;
+
+#ifdef USE_CODIPACK
+// user-defined literal for generic reals. Returns the passive type so it
+// stays constexpr and compares/mixes unambiguously with active Reals.
+KOKKOS_INLINE_FUNCTION constexpr PassiveReal operator""_Real(long double x) {
+   return static_cast<PassiveReal>(x);
 }
 #else
 // user-defined literal for generic reals
@@ -160,9 +182,79 @@ namespace Kokkos {
   KOKKOS_CODI_MATH(tan);
   KOKKOS_CODI_MATH(tanh);
   KOKKOS_CODI_MATH(exp);
+  KOKKOS_CODI_MATH(acos);
+  KOKKOS_CODI_MATH(asin);
+  KOKKOS_CODI_MATH(atan);
+  KOKKOS_CODI_MATH(log);
+  KOKKOS_CODI_MATH(log10);
 #undef KOKKOS_CODI_MATH
+
+  KOKKOS_INLINE_FUNCTION bool isnan(const OMEGA::Real &x) {
+    return codi::isnan(x);
+  }
+  KOKKOS_INLINE_FUNCTION bool isinf(const OMEGA::Real &x) {
+    return codi::isinf(x);
+  }
+
+  // Binary functions; mixed arguments convert to Real.
+#define KOKKOS_CODI_MATH2(fun, codifun)                          \
+  KOKKOS_INLINE_FUNCTION OMEGA::Real fun(const OMEGA::Real &a,   \
+                                         const OMEGA::Real &b) { \
+    return codi::codifun(a, b);                                  \
+  }
+  KOKKOS_CODI_MATH2(fmax, fmax);
+  KOKKOS_CODI_MATH2(fmin, fmin);
+  KOKKOS_CODI_MATH2(pow, pow);
+#undef KOKKOS_CODI_MATH2
+
+  // max/min with mixed arguments (passive literal, active Real, CoDiPack
+  // expression). Kokkos' own max/min are templates on a single type T and
+  // cannot deduce T from mixed arguments. A non-template overload is
+  // preferred over the template when both match exactly.
+#define KOKKOS_CODI_MINMAX(fun)                                  \
+  KOKKOS_INLINE_FUNCTION OMEGA::Real fun(const OMEGA::Real &a,   \
+                                         const OMEGA::Real &b) { \
+    return codi::fun(a, b);                                      \
+  }
+  KOKKOS_CODI_MINMAX(max);
+  KOKKOS_CODI_MINMAX(min);
+#undef KOKKOS_CODI_MINMAX
 }
 #endif
+
+namespace OMEGA {
+/// Value of a Real with its derivative dropped. Use only where the code
+/// must call something that takes plain floating point (e.g. a double-only
+/// library routine). WARNING: derivatives do not flow through the result,
+/// so every use is a possible source of inaccurate derivatives; mark each
+/// call site with "AD-PASSIVE" so they can be found.
+#ifdef USE_CODIPACK
+KOKKOS_INLINE_FUNCTION PassiveReal passive(const Real &x) {
+   return codi::RealTraits::getPassiveValue(x);
+}
+#else
+KOKKOS_INLINE_FUNCTION Real passive(Real x) { return x; }
+#endif
+
+/// static_cast replacement for type-generic code (e.g. analysis operators
+/// templated on the scalar type). Converting to Real keeps the derivative;
+/// converting an active value to any other type goes through passive() and
+/// drops it (AD-PASSIVE). Without CoDiPack this is exactly static_cast.
+template <typename T, typename S>
+KOKKOS_INLINE_FUNCTION T castTo(const S &x) {
+#ifdef USE_CODIPACK
+   if constexpr (std::is_same_v<T, Real>) {
+      return Real(x);
+   } else if constexpr (std::is_arithmetic_v<S>) {
+      return static_cast<T>(x);
+   } else {
+      return static_cast<T>(passive(Real(x)));
+   }
+#else
+   return static_cast<T>(x);
+#endif
+}
+} // namespace OMEGA
 
 #ifdef USE_MEDIPACK
 using MpiTypes = codi::CoDiMpiTypes<OMEGA::Real>;

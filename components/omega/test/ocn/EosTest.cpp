@@ -1135,9 +1135,9 @@ void testEosConstantDerivs() {
 void testCalcCtFreezing() {
    const Real RTol = 1e-10;
 
-   constexpr Real SaturationFrac = 0.0;
-   constexpr Real PDb            = 500.0; // pressure in dbar for GSW pathway
-   constexpr Real SaLocal        = 32.0;
+   constexpr ConstReal SaturationFrac = 0.0;
+   constexpr ConstReal PDb            = 500.0; // pressure in dbar for GSW pathway
+   constexpr ConstReal SaLocal        = 32.0;
 
    const Real CtTeosExpected =
        gsw_ct_freezing_poly(SaLocal, PDb, SaturationFrac);
@@ -1231,9 +1231,9 @@ void checkValueGswcN2() {
 void checkValueGswcCtFreezing() {
    const Real RTol = 1e-10;
 
-   constexpr Real SaturationFrac = 0.0;
-   constexpr Real P              = 500.0 * Db2Pa; // Convert dbar to Pa
-   constexpr Real Sa             = 32.0;
+   constexpr ConstReal SaturationFrac = 0.0;
+   constexpr ConstReal P              = 500.0 * Db2Pa; // Convert dbar to Pa
+   constexpr ConstReal Sa             = 32.0;
 
    /// Get freezing temperature from GSW-C library
    double CtFreezGswc = gsw_ct_freezing_poly(Sa, P * Pa2Db, SaturationFrac);

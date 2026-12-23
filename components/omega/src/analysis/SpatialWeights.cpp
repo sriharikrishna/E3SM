@@ -184,7 +184,7 @@ void SpatialWeights::computeLayerMass() {
       parallelFor(
           {NEntities, NVertLayers}, KOKKOS_LAMBDA(int ICell, int K) {
              LocLayer(ICell, K) = (LocMask(ICell, K) > 0)
-                                      ? LocArea(ICell) * ThickCell(ICell, K)
+                                      ? Real(LocArea(ICell) * ThickCell(ICell, K))
                                       : 0._Real;
           });
    } else if (Space == IndexSpace::Edge) {

@@ -224,7 +224,7 @@ template <typename ArrayT> class PseudoToGeometricOp : public AnalysisOperator {
              {NHorizDim}, KOKKOS_LAMBDA(int IHoriz) {
                 Real SpecVolHoriz = getSpecVol(IHoriz, 0);
                 LocOutput(IHoriz) =
-                    static_cast<ScalarT>((RhoSw * SpecVolHoriz) *
+                    castTo<ScalarT>((RhoSw * SpecVolHoriz) *
                                          static_cast<Real>(PseudoData(IHoriz)));
              });
 
@@ -277,7 +277,7 @@ template <typename ArrayT> class PseudoToGeometricOp : public AnalysisOperator {
                           SpecVolAtK = getSpecVol(IHoriz, K);
                        }
 
-                       LocOutput(IHoriz, K) = static_cast<ScalarT>(
+                       LocOutput(IHoriz, K) = castTo<ScalarT>(
                            (RhoSw * SpecVolAtK) *
                            static_cast<Real>(PseudoData(IHoriz, K)));
                     });
@@ -335,7 +335,7 @@ template <typename ArrayT> class PseudoToGeometricOp : public AnalysisOperator {
                           SpecVolAtK = getSpecVol(IHoriz, K);
                        }
 
-                       LocOutput(I0, IHoriz, K) = static_cast<ScalarT>(
+                       LocOutput(I0, IHoriz, K) = castTo<ScalarT>(
                            (RhoSw * SpecVolAtK) *
                            static_cast<Real>(PseudoData(I0, IHoriz, K)));
                     });

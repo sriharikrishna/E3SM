@@ -295,7 +295,6 @@ void OceanState::defineFields() {
                      "sea_water_velocity",                // CF standard Name
                      -9.99E+10,                           // min valid value
                      9.99E+10,                            // max valid value
-                     -9.99E+30, // scalar for undefined entries
                      NDims,     // number of dimensions
                      DimNames   // dimension names
        );
@@ -368,7 +367,6 @@ void OceanState::defineFields() {
 
    NormalVelocityField->attachData<Array2DReal>(NormalVelocity[TimeIndex]);
    NormalVelocity_dx_Field->attachData<Array2DReal>(NormalVelocity[TimeIndex]);
-   NormalVelocity_dx_Field->attachData<Array2DReal>(NormalVelocity_dx[TimeIndex]);
    PseudoThicknessField->attachData<Array2DReal>(PseudoThickness[TimeIndex]);
 
    if (UseModeSplit) {
@@ -487,10 +485,8 @@ OceanState::getBarotropicPressureAnomalyH(const I4 TimeLevel) const {
 // Get normal velocity derivative host array
 I4 OceanState::getNormalVelocity_dx_H(HostArray2DReal &NormVel_dx_H,
                                   const I4 TimeLevel) const {
-   I4 Err = 0;
-   I4 TimeIndex;
-
-   Err      = getTimeIndex(TimeIndex, TimeLevel);
+   I4 Err       = 0;
+   I4 TimeIndex = getTimeIndex(TimeLevel);
    NormVel_dx_H = NormalVelocityH[TimeIndex];
 
    return Err;
@@ -501,10 +497,8 @@ I4 OceanState::getNormalVelocity_dx_H(HostArray2DReal &NormVel_dx_H,
 I4 OceanState::getNormalVelocity_dx(Array2DReal &NormVel_dx,
                                  const I4 TimeLevel) const {
 
-   I4 Err = 0;
-   I4 TimeIndex;
-
-   Err     = getTimeIndex(TimeIndex, TimeLevel);
+   I4 Err       = 0;
+   I4 TimeIndex = getTimeIndex(TimeLevel);
    NormVel_dx = NormalVelocity[TimeIndex];
 
    return Err;
@@ -601,7 +595,7 @@ void OceanState::updateTimeLevels() {
    Field::attachFieldData<Array2DReal>(NormalVelocityFldName,
                                        NormalVelocity[CurTimeIndex], false);
    Field::attachFieldData<Array2DReal>(NormalVelocity_dx_FldName,
-                                       NormalVelocity[CurTimeIndex]);
+                                       NormalVelocity[CurTimeIndex], false);
    Field::attachFieldData<Array2DReal>(PseudoThicknessFldName,
                                        PseudoThickness[CurTimeIndex], false);
    if (UseModeSplit) {

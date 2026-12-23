@@ -866,15 +866,21 @@ void TimeStepper::prescribeVelocity(OceanState *State1, int TimeLevel1,
              const int KMax   = MaxLayerEdgeTop(IEdge);
              const int KRange = vertRange(KMin, KMax);
 
-             const R8 lon_p = LonEdge(IEdge) - 2.0 * Pi * TSim / Tau;
+             // Prescribed test velocity: computed in R8 from the mesh
+             // (castTo: no derivative w.r.t. mesh coordinates).
+             const R8 LonE = castTo<R8>(LonEdge(IEdge));
+             const R8 LatE = castTo<R8>(LatEdge(IEdge));
+             const R8 AngE = castTo<R8>(AngleEdge(IEdge));
+
+             const R8 lon_p = LonE - 2.0 * Pi * TSim / Tau;
              const R8 u     = (1 / Tau) * (10.0 * Kokkos::pow(sin(lon_p), 2) *
-                                           sin(2.0 * LatEdge(IEdge)) *
+                                           sin(2.0 * LatE) *
                                            cos(Pi * TSim / Tau) +
-                                       2.0 * Pi * cos(LatEdge(IEdge)));
+                                       2.0 * Pi * cos(LatE));
              const R8 v     = (10.0 / Tau) * sin(2.0 * lon_p) *
-                          cos(LatEdge(IEdge)) * cos(Pi * TSim / Tau);
-             const R8 normalVel = REarth * (u * cos(AngleEdge(IEdge)) +
-                                            v * sin(AngleEdge(IEdge)));
+                          cos(LatE) * cos(Pi * TSim / Tau);
+             const R8 normalVel = REarth * (u * cos(AngE) +
+                                            v * sin(AngE));
 
              parallelForInner(
                  Team, KRange, INNER_LAMBDA(int KChunk) {
@@ -907,18 +913,24 @@ void TimeStepper::prescribeVelocity(OceanState *State1, int TimeLevel1,
              const int KMax   = MaxLayerEdgeTop(IEdge);
              const int KRange = vertRange(KMin, KMax);
 
-             const R8 lon_p = LonEdge(IEdge) - 2.0 * Pi * TSim / Tau;
+             // Prescribed test velocity: computed in R8 from the mesh
+             // (castTo: no derivative w.r.t. mesh coordinates).
+             const R8 LonE = castTo<R8>(LonEdge(IEdge));
+             const R8 LatE = castTo<R8>(LatEdge(IEdge));
+             const R8 AngE = castTo<R8>(AngleEdge(IEdge));
+
+             const R8 lon_p = LonE - 2.0 * Pi * TSim / Tau;
              const R8 u =
                  (1.0 / Tau) * (-5.0 * Kokkos::pow(sin(lon_p / 2), 2) *
-                                    sin(2.0 * LatEdge(IEdge)) *
-                                    Kokkos::pow(cos(LatEdge(IEdge)), 2) *
+                                    sin(2.0 * LatE) *
+                                    Kokkos::pow(cos(LatE), 2) *
                                     cos(Pi * TSim / Tau) +
-                                2.0 * Pi * cos(LatEdge(IEdge)));
+                                2.0 * Pi * cos(LatE));
              const R8 v =
                  ((2.5 / Tau) * sin(lon_p) *
-                  Kokkos::pow(cos(LatEdge(IEdge)), 3) * cos(Pi * TSim / Tau));
-             const R8 normalVel = REarth * (u * cos(AngleEdge(IEdge)) +
-                                            v * sin(AngleEdge(IEdge)));
+                  Kokkos::pow(cos(LatE), 3) * cos(Pi * TSim / Tau));
+             const R8 normalVel = REarth * (u * cos(AngE) +
+                                            v * sin(AngE));
 
              parallelForInner(
                  Team, KRange, INNER_LAMBDA(int KChunk) {

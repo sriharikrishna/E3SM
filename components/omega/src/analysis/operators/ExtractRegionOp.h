@@ -284,7 +284,7 @@ template <typename ArrayT> class ExtractRegionOp : public AnalysisOperator {
              {NHorizOwned}, KOKKOS_LAMBDA(int iHoriz) {
                 const Real MaskVal = static_cast<Real>(LocMask(iHoriz));
                 if (MaskVal != 0) {
-                   LocOutput(iHoriz) = static_cast<ScalarT>(
+                   LocOutput(iHoriz) = castTo<ScalarT>(
                        static_cast<Real>(InputData(iHoriz)) *
                        static_cast<Real>(MaskVal));
                 }
@@ -308,7 +308,7 @@ template <typename ArrayT> class ExtractRegionOp : public AnalysisOperator {
                    parallelForInner(
                        Team, KRange, INNER_LAMBDA(int KIdx) {
                           const I4 K           = KMin + KIdx;
-                          LocOutput(iHoriz, K) = static_cast<ScalarT>(
+                          LocOutput(iHoriz, K) = castTo<ScalarT>(
                               static_cast<Real>(InputData(iHoriz, K)) *
                               MaskVal);
                        });
@@ -334,7 +334,7 @@ template <typename ArrayT> class ExtractRegionOp : public AnalysisOperator {
                    parallelForInner(
                        Team, KRange, INNER_LAMBDA(int KIdx) {
                           const I4 K               = KMin + KIdx;
-                          LocOutput(i0, iHoriz, K) = static_cast<ScalarT>(
+                          LocOutput(i0, iHoriz, K) = castTo<ScalarT>(
                               static_cast<Real>(InputData(i0, iHoriz, K)) *
                               MaskVal);
                        });

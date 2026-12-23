@@ -306,6 +306,16 @@ class Config {
             R8 Value                    ///< [in] value of the variable
    );
 
+#ifdef USE_CODIPACK
+   /// Adds a CoDiPack Real; the config stores its passive value (config
+   /// entries are plain YAML numbers and carry no derivative).
+   void add(const std::string &VarName, ///< [in] name of variable to add
+            const Real &Value           ///< [in] value of the variable
+   ) {
+      add(VarName, passive(Value));
+   }
+#endif
+
    /// Adds a new variable to a configuration
    /// Aborts if the variable already exists
    void add(const std::string &VarName, ///< [in] name of variable to add

@@ -102,7 +102,7 @@ class FixedPropertyFrazilMelt {
                                    Real &SumIceThickness, Real &SumSalt,
                                    Real &SumEnergy, Real &HTend, Real &TTend,
                                    Real &STend, const Real CtFreezing) const {
-      constexpr Real Eps = 1.0e-12_Real;
+      constexpr ConstReal Eps = 1.0e-12_Real;
 
       if (SumIceThickness <=
           Eps) { // skipping melt if noise-level Ice is present
@@ -165,7 +165,7 @@ class FrazilMelt {
                    Real &AccEIce, Real &HTend, Real &TTend, Real &STend,
                    const Real CtFreezing) const {
 
-      constexpr Real Eps = 1.0e-12_Real;
+      constexpr ConstReal Eps = 1.0e-12_Real;
 
       // this check on AccMIce and E should be done in the calling function, but
       // is here for safety we can do a better implementation of the checks
@@ -194,14 +194,17 @@ class FrazilMelt {
       // 2. we calculate the (mass- and energy-conserving) ocean layer evolution
       // ... how much (pure) ice does this layer melt?
 
+      // AD-PASSIVE: the GSW calls below take plain double, so every Real passed
+      // through passive() loses its derivative. Frazil derivatives are therefore
+      // incomplete/inaccurate under CoDiPack until GSW is ported to Real.
       // typecasting for now but will be simplified once gsw functions are
       // ported
-      const double SA_d     = static_cast<double>(AbsSalinity);
-      const double CT_d     = static_cast<double>(ConservTemp);
-      const double P_d      = static_cast<double>(PressureDb);
-      const double WIhIn_d  = static_cast<double>(NewLayerIceFraction);
+      const double SA_d     = static_cast<double>(passive(AbsSalinity));
+      const double CT_d     = static_cast<double>(passive(ConservTemp));
+      const double P_d      = static_cast<double>(passive(PressureDb));
+      const double WIhIn_d  = static_cast<double>(passive(NewLayerIceFraction));
       const double Pt0Ice_d = gsw_pt_from_pot_enthalpy_ice_poly(
-          static_cast<double>(PotEnthalpyIce));
+          static_cast<double>(passive(PotEnthalpyIce)));
       const double TIce_d = gsw_t_from_pt0_ice(Pt0Ice_d, P_d);
       double SANew_d      = SA_d;
       double CTNew_d      = CT_d;
@@ -215,7 +218,7 @@ class FrazilMelt {
       // gates melt on the polynomial freezing point while GSW uses the exact
       // one; at that point there is no melt energy available anyway.
       if (WIhOut_d > GSW_ERROR_LIMIT) {
-         constexpr Real FreezingTol = 1.0e-3_Real;
+         constexpr ConstReal FreezingTol = 1.0e-3_Real;
          if (ConservTemp - CtFreezing < FreezingTol) {
             HTend = 0.0_Real;
             TTend = 0.0_Real;
@@ -296,10 +299,12 @@ class FrazilFormation {
       double WIh_d   = 0.0;
       // double PTNew_d = 0.0;
 
+      // AD-PASSIVE: derivatives are cut here (GSW takes plain double); see the
+      // note above gsw_melting_ice_into_seawater.
       gsw_frazil_properties_potential_poly(
-          static_cast<double>(AbsSalinity),
-          static_cast<double>(Cp0Sw * ConservTemp),
-          static_cast<double>(PressureDb), &SANew_d, &CTNew_d, &WIh_d);
+          static_cast<double>(passive(AbsSalinity)),
+          static_cast<double>(passive(Cp0Sw * ConservTemp)),
+          static_cast<double>(passive(PressureDb)), &SANew_d, &CTNew_d, &WIh_d);
 
       // GSW flags out-of-domain input (w_Ih > 0.9) by setting all three outputs
       // to GSW_INVALID_VALUE; the LayerMassFracMax clamp below would otherwise

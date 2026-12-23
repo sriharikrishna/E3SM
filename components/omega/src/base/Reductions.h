@@ -582,6 +582,48 @@ globalSum(const Kokkos::View<T, ML, MS> Array, ///< [in] array to be summed
    R8 GlobalSum = real(GlobalTmp); // final sum is in real part
    return GlobalSum;
 }
+
+#if defined(USE_CODIPACK) && defined(USE_MEDIPACK)
+/// CoDiPack Real interface. The local sum is accumulated in the active type
+/// so derivatives flow through it; the MPI sum goes through MeDiPack.
+/// NOTE: unlike the R8 version this is a plain sum, not the reproducible
+/// double-double (MPI_SUMDD) sum, so results can differ in the last bits
+/// with the number of MPI tasks.
+template <typename T, typename ML, typename MS>
+std::enable_if_t<std::is_same_v<Real, typename Kokkos::View<T>::value_type>,
+                 Real>
+globalSum(const Kokkos::View<T, ML, MS> Array, ///< [in] array to be summed
+          const MPI_Comm Comm,                 ///< [in] MPI Communicator
+          const std::vector<I4> *IndxRange = nullptr ///< [in] index range
+) {
+   std::vector<I8> Strides(5, 0);
+   std::vector<I4> IRange(10, 0);
+   getReduceArrayInfo(IRange, Strides, Array, IndxRange);
+
+   auto ArrayH   = createHostMirrorCopy(Array);
+   Real LocalSum = 0.0;
+   for (I4 I = IRange[0]; I <= IRange[1]; ++I) {
+      for (I4 J = IRange[2]; J <= IRange[3]; ++J) {
+         for (I4 K = IRange[4]; K <= IRange[5]; ++K) {
+            for (I4 L = IRange[6]; L <= IRange[7]; ++L) {
+               for (I4 M = IRange[8]; M <= IRange[9]; ++M) {
+                  size_t LinearAdd = I * Strides[0] + J * Strides[1] +
+                                     K * Strides[2] + L * Strides[3] +
+                                     M * Strides[4];
+                  LocalSum += ArrayH.data()[LinearAdd];
+               }
+            }
+         }
+      }
+   }
+   Real GlobalSum = 0.0;
+   int Err = AMPI_Allreduce(&LocalSum, &GlobalSum, 1, mpiTypes->MPI_TYPE,
+                            AMPI_SUM, Comm);
+   if (Err != MPI_SUCCESS)
+      ABORT_ERROR("globalSum (Real Array): Error in MPI_Allreduce");
+   return GlobalSum;
+}
+#endif
 ///-----------------------------------------------------------------------------
 /// Sums a product of two arrays (eg a mask), computing the global sum of a
 /// product of two distributed arrays over the local index dimensions and

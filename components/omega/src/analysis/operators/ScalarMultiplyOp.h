@@ -83,8 +83,8 @@ template <typename ArrayT> class ScalarMultiplyOp : public AnalysisOperator {
                 "ScalarMultiplyOp: Required parameter 'Scalar' not found "
                 "in configuration");
          }
-         ScalarStr = std::to_string(Scalar);
-         ScalarR8  = static_cast<double>(Scalar);
+         ScalarStr = std::to_string(passive(Scalar));
+         ScalarR8  = castTo<double>(Scalar);
       }
 
       // Read optional InPlace parameter (default: false)
@@ -132,7 +132,7 @@ template <typename ArrayT> class ScalarMultiplyOp : public AnalysisOperator {
       auto OutputField =
           createOutputField(OutputNames[0],
                             InputDescr + " multiplied by " +
-                                std::to_string(Scalar), // Description
+                                std::to_string(passive(Scalar)), // Description
                             Meta,                       // CF metadata
                             InputValidMin,              // Min valid
                             InputValidMax,              // Max valid
@@ -179,7 +179,11 @@ template <typename ArrayT> class ScalarMultiplyOp : public AnalysisOperator {
 
       // Perform element-wise multiplication using flat indexing
       // This works for arrays of any rank
-      auto LocalScalar = Scalar;
+      // Keep the derivative only when the array itself is Real; otherwise
+      // multiply by the plain value as before.
+      auto LocalScalar = castTo<std::conditional_t<std::is_same_v<ScalarT, Real>,
+                                                   Real, PassiveType_t<Real>>>(
+          Scalar);
       parallelFor(
           {ArraySize}, KOKKOS_LAMBDA(const int FlatIdx) {
              LocOutputData.data()[FlatIdx] =

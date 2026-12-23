@@ -265,7 +265,7 @@ void setDomainTags(int LocalPid) {
    deepCopy(DefMesh->LatCellH, DefMesh->LatCell);
    deepCopy(DefMesh->AreaCellH, DefMesh->AreaCell);
 
-   constexpr Real REarth2 = REarth * REarth;
+   constexpr ConstReal REarth2 = REarth * REarth;
    std::vector<double> Lon(NCellsOwned), Lat(NCellsOwned), Area(NCellsOwned);
    std::vector<double> MaskFrac(NCellsOwned, 1.0);
    std::vector<double> AreaM(NCellsOwned, -9999.0);

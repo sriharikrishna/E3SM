@@ -106,13 +106,16 @@ class Field {
    /// Called automatically by attachData() so inactive entries are initialized
    /// to a well-defined sentinel before any compute routine runs.
    template <typename T> void fillWithValue(const T &InDataArray) {
-      using ValType             = typename T::non_const_value_type;
-      constexpr ValType FillVal = FillValue<ValType>;
+      using ValType = typename T::non_const_value_type;
+      // PassiveType_t: under CoDiPack the active Real is not a literal type,
+      // so take the fill value of its passive counterpart.
+      constexpr PassiveType_t<ValType> FillVal =
+          FillValue<PassiveType_t<ValType>>;
       // _FillValue is the NetCDF/CF standard attribute recognized by analysis
       // tools (ncview, Xarray, NCO, ...); store only that, no non-standard
       // alias
       FieldMeta["_FillValue"] = FillVal;
-      deepCopy(InDataArray, FillVal);
+      deepCopy(InDataArray, ValType(FillVal));
    }
 
  public:

@@ -49,7 +49,7 @@ using namespace OMEGA;
 constexpr int NVertLayers = 1;
 
 // Baroclinic time step at the coarsest refinement level
-constexpr Real BaseTimeStepSeconds = 0.2;
+constexpr ConstReal BaseTimeStepSeconds = 0.2;
 constexpr int BtrSubcyclesPerStep  = 10;
 
 // Custom tendency for normal velocity

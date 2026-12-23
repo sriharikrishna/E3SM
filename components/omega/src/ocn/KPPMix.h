@@ -405,7 +405,7 @@ class KPPOSBLDepthSearch {
          const Real NInt = Kokkos::sqrt(
              Kokkos::max(0.0_Real, BruntVaisalaFreqSq(ICell, KInt)));
          const Real Cv =
-             (NInt < 0.002_Real) ? (2.1_Real - 200.0_Real * NInt) : 1.7_Real;
+             (NInt < 0.002_Real) ? Real(2.1_Real - 200.0_Real * NInt) : Real(1.7_Real);
          const Real Vt2 = Kokkos::fmax(
              KPP::MinUnresolvedShearSq,
              // CriticalRichardson is clamped positive once in KPPMix::init().

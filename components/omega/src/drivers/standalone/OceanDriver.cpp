@@ -13,6 +13,7 @@
 #include <mpi.h>
 
 #include <cfenv>
+#include <cstdlib>
 #include <iostream>
 
 int main(int argc, char **argv) {
@@ -22,7 +23,10 @@ int main(int argc, char **argv) {
    int ErrFinalize;
 
 #if defined(_GNU_SOURCE) && !defined(__APPLE__)
-   if(-1 == feenableexcept(FE_DIVBYZERO | FE_INVALID | FE_OVERFLOW)) {
+   // Set OMEGA_NO_FPE_TRAP to run without trapping (e.g. to compare the
+   // primal against a non-AD build that has no trap).
+   if (std::getenv("OMEGA_NO_FPE_TRAP") == nullptr &&
+       -1 == feenableexcept(FE_DIVBYZERO | FE_INVALID | FE_OVERFLOW)) {
 	   std::cerr << "error when trying to trap floating-point exceptions"
 		   << std::endl;
    }

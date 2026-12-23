@@ -319,7 +319,7 @@ void Frazil::checkColumnConservation() const {
    auto AccELiqH      = createHostMirrorCopy(AccELiq);
    auto AccEIceH      = createHostMirrorCopy(AccEIce);
 
-   constexpr Real RTol = 1.0e-10_Real;
+   constexpr ConstReal RTol = 1.0e-10_Real;
 
    for (I4 ICell = 0; ICell < NCellsAll; ++ICell) {
       const I4 KMin = MinLayerCellH(ICell);

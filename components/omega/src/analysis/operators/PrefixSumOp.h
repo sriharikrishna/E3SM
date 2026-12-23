@@ -293,7 +293,7 @@ template <typename ArrayT> class PrefixSumOp : public AnalysisOperator {
                 const int I = N - 1 - IRev;
                 Accum += static_cast<Real>(InputData(I));
                 if (IsFinal) {
-                   LocalOutput(I) = static_cast<ScalarT>(Accum);
+                   LocalOutput(I) = castTo<ScalarT>(Accum);
                 }
              });
       } else {
@@ -302,7 +302,7 @@ template <typename ArrayT> class PrefixSumOp : public AnalysisOperator {
              KOKKOS_LAMBDA(int I, Real &Accum, bool IsFinal) {
                 Accum += static_cast<Real>(InputData(I));
                 if (IsFinal) {
-                   LocalOutput(I) = static_cast<ScalarT>(Accum);
+                   LocalOutput(I) = castTo<ScalarT>(Accum);
                 }
              });
       }
@@ -369,7 +369,7 @@ template <typename ArrayT> class PrefixSumOp : public AnalysisOperator {
                              Accum += static_cast<Real>(LocBC(J));
                           Accum += static_cast<Real>(InputData(I, J));
                           if (IsFinal) {
-                             LocOutput(I, J) = static_cast<ScalarT>(Accum);
+                             LocOutput(I, J) = castTo<ScalarT>(Accum);
                           }
                        });
                 });
@@ -387,7 +387,7 @@ template <typename ArrayT> class PrefixSumOp : public AnalysisOperator {
                              Accum += static_cast<Real>(LocBC(J));
                           Accum += static_cast<Real>(InputData(I, J));
                           if (IsFinal) {
-                             LocOutput(I, J) = static_cast<ScalarT>(Accum);
+                             LocOutput(I, J) = castTo<ScalarT>(Accum);
                           }
                        });
                 });
@@ -420,7 +420,7 @@ template <typename ArrayT> class PrefixSumOp : public AnalysisOperator {
                              const I4 K = KMax - KIdx;
                              Accum += static_cast<Real>(InputData(I, K));
                              if (IsFinal) {
-                                LocOutput(I, K) = static_cast<ScalarT>(Accum);
+                                LocOutput(I, K) = castTo<ScalarT>(Accum);
                              }
                           });
                    });
@@ -439,7 +439,7 @@ template <typename ArrayT> class PrefixSumOp : public AnalysisOperator {
                              const I4 K = KMin + KIdx;
                              Accum += static_cast<Real>(InputData(I, K));
                              if (IsFinal) {
-                                LocOutput(I, K) = static_cast<ScalarT>(Accum);
+                                LocOutput(I, K) = castTo<ScalarT>(Accum);
                              }
                           });
                    });
@@ -458,7 +458,7 @@ template <typename ArrayT> class PrefixSumOp : public AnalysisOperator {
                              const I4 K = N1 - 1 - KIdx;
                              Accum += static_cast<Real>(InputData(I, K));
                              if (IsFinal) {
-                                LocOutput(I, K) = static_cast<ScalarT>(Accum);
+                                LocOutput(I, K) = castTo<ScalarT>(Accum);
                              }
                           });
                    });
@@ -474,7 +474,7 @@ template <typename ArrayT> class PrefixSumOp : public AnalysisOperator {
                              const I4 K = KIdx;
                              Accum += static_cast<Real>(InputData(I, K));
                              if (IsFinal) {
-                                LocOutput(I, K) = static_cast<ScalarT>(Accum);
+                                LocOutput(I, K) = castTo<ScalarT>(Accum);
                              }
                           });
                    });

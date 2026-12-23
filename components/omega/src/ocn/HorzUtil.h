@@ -48,7 +48,7 @@ KOKKOS_INLINE_FUNCTION Real sphere_angle(const Real ax, const Real ay,
                             (Kokkos::sin(b) * Kokkos::sin(c))))); // Eqn. (28)
    Real sa              = 2._Real *
              Kokkos::asin(Kokkos::max(Kokkos::min(sin_angle, one), neg_one));
-   if ((Dx * ax + Dy * ay + Dz * az) < 0.0)
+   if ((Dx * ax + Dy * ay + Dz * az) < 0.0_Real)
       sa *= neg_one;
    return sa;
 }
@@ -182,7 +182,7 @@ KOKKOS_INLINE_FUNCTION void arc_bisect(const Real ax, const Real ay,
    cx = 0.5_Real * (ax + bx);
    cy = 0.5_Real * (ay + by);
    cz = 0.5_Real * (az + bz);
-   if (cx == 0. && cy == 0. && cz == 0.) {
+   if (cx == 0._Real && cy == 0._Real && cz == 0._Real) {
       Kokkos::abort("arc_bisect: A and B are diametrically opposite");
    } else {
       const Real d = Kokkos::sqrt(cx * cx + cy * cy + cz * cz);

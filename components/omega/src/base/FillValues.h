@@ -33,7 +33,7 @@ constexpr I4 FillValueI4     = FillValue<I4>;
 constexpr I8 FillValueI8     = FillValue<I8>;
 constexpr R4 FillValueR4     = FillValue<R4>;
 constexpr R8 FillValueR8     = FillValue<R8>;
-constexpr Real FillValueReal = FillValue<Real>;
+constexpr ConstReal FillValueReal = FillValue<ConstReal>;
 
 } // end namespace OMEGA
 

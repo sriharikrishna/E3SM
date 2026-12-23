@@ -692,7 +692,7 @@ void VertCoord::setStreamArrays(const bool ReadStream, Halo *MeshHalo) {
                       }
                    },
                    Sum5, NumNonZero);
-               if (Sum5 < 0.) {
+               if (Sum5 < 0._Real) {
                   ABORT_ERROR(
                       "VertCoord: Error reading VertCoordMovementWeights "
                       "from {}",

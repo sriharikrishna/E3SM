@@ -1095,9 +1095,9 @@ field_handler_return<VectorType> handle_single_type(
 
    // get fill value
    VectorType FillVal;
-   r.Err += FieldPtr->getMetadata("FillValue", FillVal);
+   r.Err += FieldPtr->getMetadata("_FillValue", FillVal);
    r.FillVal = FillVal;
-   CHECK_ERROR_ABORT(r.Err, "Error retrieving FillValue for Field {}",
+   CHECK_ERROR_ABORT(r.Err, "Error retrieving _FillValue for Field {}",
                      FieldName);
 
    r.Err = callBefore(r.Data.data());
@@ -1345,6 +1345,11 @@ Error IOStream::readFieldData(
       v(R...) = d[ind];
    };
 
+   // Set when an optional field is missing: the read "fails" so that
+   // handle_single_type skips unpacking (the attached array keeps the fill
+   // value set by Field::attachData), but readFieldData reports success.
+   bool SkipOptional = false;
+
    auto callBefore = [&](void *DataPtr) -> Error {
       Error Err;
       // read data into vector
@@ -1352,31 +1357,42 @@ Error IOStream::readFieldData(
          Err = IO::readArray(DataPtr, LocSize, FieldName, FileID, DecompID,
                              FieldID);
       } else {
-         Err = IO::readNDVar(DataPtr, MyIOType, OldFieldName, FieldName, FileID, FieldID);
+         Err = IO::readNDVar(DataPtr, MyIOType, FieldName, FileID, FieldID);
       }
+      // For back compatibility, try to read again with old field name
       if (Err.isFail()) {
-         // If the field is optional, a missing variable is not an error. Leave
-         // the attached array at the fill value set by Field::attachData and
-         // return success so the remaining fields in the stream still read.
-         if (FieldPtr->isOptionalRead()) {
-            LOG_INFO("IOStream::readFieldData: optional field {} not found in "
-                     "stream {}; leaving fill value",
-                     FieldName, Name);
-            return Error{}; // success
+         if (IsDistributed) {
+            Err = IO::readArray(DataPtr, LocSize, OldFieldName, FileID,
+                                DecompID, FieldID);
+         } else {
+            Err = IO::readNDVar(DataPtr, MyIOType, OldFieldName, FileID,
+                                FieldID);
          }
-         // still cannot find field, return with error
-         RETURN_ERROR(
-             Err, ErrorCode::Fail,
-             "IOStream::readFieldData: Field {} or {} not found in stream {}",
-             FieldName, OldFieldName, Name);
+         if (Err.isFail()) {
+            // If the field is optional, a missing variable is not an error.
+            if (FieldPtr->isOptionalRead()) {
+               LOG_INFO("IOStream::readFieldData: optional field {} not found "
+                        "in stream {}; leaving fill value",
+                        FieldName, Name);
+               SkipOptional = true;
+               return Err; // fail: skip unpacking
+            }
+            // still cannot find field, return with error
+            RETURN_ERROR(Err, ErrorCode::Fail,
+                         "IOStream::readFieldData: Field {} or {} not found in "
+                         "stream {}",
+                         FieldName, OldFieldName, Name);
+         }
       }
-   }
+      return Err;
+   };
 
    // Unpack vector into array based on type, dims and location
    switch (MyType) {
 
    // I4 Fields
    case ArrayDataType::I4:
+      MyIOType = IO::IOTypeI4;
       Err = handle_single_type<I4>(LocSize, FieldPtr, FieldName, NDims, false,
                                    copy_arr_to_view, callBefore)
                 .Err;
@@ -1384,6 +1400,7 @@ Error IOStream::readFieldData(
 
    // I8 Fields
    case ArrayDataType::I8:
+      MyIOType = IO::IOTypeI8;
       Err = handle_single_type<I8>(LocSize, FieldPtr, FieldName, NDims, false,
                                    copy_arr_to_view, callBefore)
                 .Err;
@@ -1391,6 +1408,7 @@ Error IOStream::readFieldData(
 
    // R4 Fields
    case ArrayDataType::R4:
+      MyIOType = IO::IOTypeR4;
       Err = handle_single_type<R4>(LocSize, FieldPtr, FieldName, NDims, false,
                                    copy_arr_to_view, callBefore)
                 .Err;
@@ -1398,6 +1416,7 @@ Error IOStream::readFieldData(
 
    // R8 Fields
    case ArrayDataType::R8:
+      MyIOType = IO::IOTypeR8;
       Err = handle_single_type<R8>(LocSize, FieldPtr, FieldName, NDims, false,
                                    copy_arr_to_view, callBefore)
                 .Err;
@@ -1405,6 +1424,7 @@ Error IOStream::readFieldData(
 
    // Real Fields
    case ArrayDataType::Real:
+      MyIOType = std::is_same_v<PassiveReal, R8> ? IO::IOTypeR8 : IO::IOTypeR4;
       Err = handle_single_type<Real, PassiveReal>(LocSize, FieldPtr, FieldName,
                                                   NDims, false,
                                                   copy_arr_to_view, callBefore)
@@ -1423,6 +1443,8 @@ Error IOStream::readFieldData(
       IO::destroyDecomp(DecompID);
    }
 
+   if (SkipOptional)
+      return Error{}; // optional field missing: success
    return Err;
 
 } // End readFieldData

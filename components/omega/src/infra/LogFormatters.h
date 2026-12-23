@@ -23,6 +23,21 @@ struct fmt::formatter<OMEGA::Real, charT>
                                                                ctx);
    }
 };
+
+// CoDiPack expression templates (e.g. `A * B` with active A) appearing
+// directly in log arguments: format the value of the evaluated expression.
+template <class T, class charT>
+struct fmt::formatter<
+    T, charT,
+    std::enable_if_t<codi::ExpressionTraits::isExpression<T> &&
+                     !std::is_same_v<T, OMEGA::Real>>>
+    : fmt::formatter<OMEGA::PassiveReal, charT> {
+   template <class FormatContext>
+   auto format(const T &t, FormatContext &ctx) const {
+      return fmt::formatter<OMEGA::PassiveReal, charT>::format(
+          OMEGA::Real(t).getValue(), ctx);
+   }
+};
 #endif
 
 #ifdef OMEGA_DEBUG

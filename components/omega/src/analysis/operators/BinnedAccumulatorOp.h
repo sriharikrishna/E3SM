@@ -278,7 +278,7 @@ template <typename ArrayT> class BinnedAccumulatorOp : public AnalysisOperator {
                    Value *= MaskData(I);
                 }
 
-                Kokkos::atomic_add(&LocalAccumData(BinIdx), Value);
+                Kokkos::atomic_add(&LocalAccumData(BinIdx), passive(Value)); // AD-PASSIVE: diagnostic accumulator
              }
           });
 
@@ -344,7 +344,7 @@ template <typename ArrayT> class BinnedAccumulatorOp : public AnalysisOperator {
                        const I4 K = KMin + KIdx;
                        Real Value =
                            static_cast<Real>(ValueData(I, K)) * MaskVal;
-                       Kokkos::atomic_add(&LocalAccumData(BinIdx, K), Value);
+                       Kokkos::atomic_add(&LocalAccumData(BinIdx, K), passive(Value)); // AD-PASSIVE: diagnostic accumulator
                     });
              }
           });

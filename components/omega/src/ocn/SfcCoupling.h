@@ -36,7 +36,7 @@ KOKKOS_INLINE_FUNCTION Real pressureAdjustedSsh(const Real Ssh,
 
 /// Sea ice basal pressure is limited to 5 m of seawater equivalent
 /// TODO: This should be a config option, but for now it is hard-coded.
-constexpr Real MaxSeaIcePressure = RhoSw * Gravity * 5.0_Real;
+constexpr ConstReal MaxSeaIcePressure = RhoSw * Gravity * 5.0_Real;
 
 enum class CouplingLayout { MCT, MOAB };
 

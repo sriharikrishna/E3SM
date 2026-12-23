@@ -34,17 +34,17 @@ using namespace OMEGA;
 namespace {
 
 #ifdef SINGLE_PRECISION
-constexpr Real RTol    = 2.0e-5_Real;
-constexpr Real ATol    = 2.0e-6_Real;
-constexpr Real BLDRTol = 2.0e-4_Real;
+constexpr ConstReal RTol    = 2.0e-5_Real;
+constexpr ConstReal ATol    = 2.0e-6_Real;
+constexpr ConstReal BLDRTol = 2.0e-4_Real;
 #else
-constexpr Real RTol    = 2.0e-10_Real;
-constexpr Real ATol    = 2.0e-12_Real;
-constexpr Real BLDRTol = RTol;
+constexpr ConstReal RTol    = 2.0e-10_Real;
+constexpr ConstReal ATol    = 2.0e-12_Real;
+constexpr ConstReal BLDRTol = RTol;
 #endif
 
-constexpr Real LayerThickness = 10.0_Real;
-constexpr Real TestOSBLDepth  = 40.0_Real;
+constexpr ConstReal LayerThickness = 10.0_Real;
+constexpr ConstReal TestOSBLDepth  = 40.0_Real;
 constexpr I4 TestOSBLIndex    = 3;
 
 std::unique_ptr<Clock> TestClock;
@@ -237,7 +237,7 @@ void testShapeFunctions() {
           const Real SigmaMu         = -SigmaClamped;
           const Real OneMinus        = 1.0_Real - SigmaMu;
           const Real ExpectedSimple  = SigmaMu * OneMinus * OneMinus;
-          constexpr Real ShapeAtBase = 0.125_Real;
+          constexpr ConstReal ShapeAtBase = 0.125_Real;
           const Real Smooth =
               SigmaMu * SigmaMu * (3.0_Real - 2.0_Real * SigmaMu);
 
@@ -666,7 +666,7 @@ void testConvectionOnlyCoefficients() {
    const Real WS = VonKar * Kokkos::pow(KPP::CMoS * SigmaLoc * TestOSBLDepth *
                                             VonKar * 1.0e-7_Real,
                                         1.0_Real / 3.0_Real);
-   constexpr Real Shape    = 0.125_Real;
+   constexpr ConstReal Shape    = 0.125_Real;
    const Real ExpectedVisc = TestOSBLDepth * WM * Shape;
    const Real ExpectedDiff = TestOSBLDepth * WS * Shape;
 
@@ -746,8 +746,8 @@ void testMatchBothInteriorCoefficients() {
                             NVertLayers + 1);
    Array2DReal InteriorVisc("KPPMixTest-InteriorVisc", Mesh->NCellsSize,
                             NVertLayers + 1);
-   constexpr Real ExpectedInteriorDiff = 2.0e-3_Real;
-   constexpr Real ExpectedInteriorVisc = 4.0e-3_Real;
+   constexpr ConstReal ExpectedInteriorDiff = 2.0e-3_Real;
+   constexpr ConstReal ExpectedInteriorVisc = 4.0e-3_Real;
    deepCopy(Density, RhoSw);
    deepCopy(UStar, 0.02_Real);
    deepCopy(B0, 0.0_Real);
@@ -762,9 +762,9 @@ void testMatchBothInteriorCoefficients() {
    const auto VertDiffH = createHostMirrorCopy(KPPInstance->VertDiff);
    const auto VertViscH = createHostMirrorCopy(KPPInstance->VertVisc);
    const auto NonLocalH = createHostMirrorCopy(KPPInstance->VertNonLocalFlux);
-   constexpr Real Sigma = -0.5_Real;
-   constexpr Real SimpleShape   = 0.125_Real;
-   constexpr Real SmoothAtSigma = 0.5_Real;
+   constexpr ConstReal Sigma = -0.5_Real;
+   constexpr ConstReal SimpleShape   = 0.125_Real;
+   constexpr ConstReal SmoothAtSigma = 0.5_Real;
    const Real TurbVel           = VonKar * 0.02_Real;
    const Real ExpectedDiffMid   = TestOSBLDepth * TurbVel * SimpleShape +
                                 SmoothAtSigma * ExpectedInteriorDiff;
@@ -823,7 +823,7 @@ void testEnhancedDiffusion() {
    VertDiffH      = createHostMirrorCopy(KPPInstance->VertDiff);
    auto VertViscH = createHostMirrorCopy(KPPInstance->VertVisc);
    auto NonLocalH = createHostMirrorCopy(KPPInstance->VertNonLocalFlux);
-   constexpr Real OutsideDelta = 0.5_Real;
+   constexpr ConstReal OutsideDelta = 0.5_Real;
    const Real OutsideSigma     = -35.0_Real / TestOSBLDepth;
    const Real OutsideProfile =
        TestOSBLDepth * VonKar * 0.02_Real * KPP::kppShapeScalar(OutsideSigma);
@@ -837,7 +837,7 @@ void testEnhancedDiffusion() {
       }
    }
 
-   constexpr Real InsideOSBLDepth = 32.0_Real;
+   constexpr ConstReal InsideOSBLDepth = 32.0_Real;
    deepCopy(KPPInstance->OSBLDepth, InsideOSBLDepth);
    deepCopy(KPPInstance->OSBLDepthIndex, TestOSBLIndex);
    KPPInstance->computeMixingCoefficients(UStar, B0);
@@ -845,8 +845,8 @@ void testEnhancedDiffusion() {
    VertViscH = createHostMirrorCopy(KPPInstance->VertVisc);
    NonLocalH = createHostMirrorCopy(KPPInstance->VertNonLocalFlux);
 
-   constexpr Real InsideDelta         = 0.7_Real;
-   constexpr Real OneMinusInsideDelta = 1.0_Real - InsideDelta;
+   constexpr ConstReal InsideDelta         = 0.7_Real;
+   constexpr ConstReal OneMinusInsideDelta = 1.0_Real - InsideDelta;
    const Real KtupSigma               = -25.0_Real / InsideOSBLDepth;
    const Real TargetSigma             = -30.0_Real / InsideOSBLDepth;
    const Real KtupProfile =
@@ -871,8 +871,8 @@ void testEnhancedDiffusion() {
                             NVertLayers + 1);
    Array2DReal InteriorVisc("KPPMixTest-EnhancedInteriorVisc", Mesh->NCellsSize,
                             NVertLayers + 1);
-   constexpr Real InteriorDiffValue = 2.0e-3_Real;
-   constexpr Real InteriorViscValue = 4.0e-3_Real;
+   constexpr ConstReal InteriorDiffValue = 2.0e-3_Real;
+   constexpr ConstReal InteriorViscValue = 4.0e-3_Real;
    deepCopy(InteriorDiff, InteriorDiffValue);
    deepCopy(InteriorVisc, InteriorViscValue);
    deepCopy(UStar, 0.02_Real);
@@ -1175,8 +1175,8 @@ void testOSBLDepth() {
    deepCopy(BVF, 1.0_Real);
    deepCopy(IceFraction, 0.0_Real);
 
-   constexpr Real RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
-   constexpr Real TestN     = 1.0_Real;
+   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal TestN     = 1.0_Real;
    const Real UnresolvedShearConstant =
        Kokkos::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);
@@ -1214,11 +1214,11 @@ void testOSBLDepth() {
        createHostMirrorCopy(KPPInstance->UnresolvedShear);
    const auto BuoyancyJumpH = createHostMirrorCopy(KPPInstance->BuoyancyJump);
 
-   constexpr Real RiAbove   = 0.1_Real;
-   constexpr Real RiBelow   = 0.4_Real;
-   constexpr Real ZAbove    = 15.0_Real;
-   constexpr Real Slope     = 0.01_Real;
-   constexpr Real Quadratic = 0.002_Real;
+   constexpr ConstReal RiAbove   = 0.1_Real;
+   constexpr ConstReal RiBelow   = 0.4_Real;
+   constexpr ConstReal ZAbove    = 15.0_Real;
+   constexpr ConstReal Slope     = 0.01_Real;
+   constexpr ConstReal Quadratic = 0.002_Real;
    const Real Discriminant =
        Slope * Slope - 4.0_Real * Quadratic * (RiAbove - 0.25_Real);
    const Real ExpectedBLD =
@@ -1350,7 +1350,7 @@ void testOSBLDepth() {
    const auto ResolvedShearH =
        createHostMirrorCopy(KPPInstance->BulkRichardsonShear);
    NumErrors                            = 0;
-   constexpr Real ExpectedResolvedShear = 0.2_Real;
+   constexpr ConstReal ExpectedResolvedShear = 0.2_Real;
    const Real ExpectedShearedRi = RiScaling * ExpectedDeltaB * 25.0_Real /
                                   (ExpectedResolvedShear + ExpectedVt2);
    for (I4 ICell = 0; ICell < Mesh->NCellsAll; ++ICell) {
@@ -1435,9 +1435,9 @@ void testBoundaryLayerNonuniformThickness() {
    OMEGA_SCOPE(MinLayerCell, VCoord->MinLayerCell);
    OMEGA_SCOPE(MaxLayerCell, VCoord->MaxLayerCell);
 
-   constexpr Real RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
-   constexpr Real TestN     = 1.0_Real;
-   constexpr Real TestUStar = 0.02_Real;
+   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal TestN     = 1.0_Real;
+   constexpr ConstReal TestUStar = 0.02_Real;
    const Real UnresolvedShearConstant =
        Kokkos::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);
@@ -1499,8 +1499,8 @@ void testBoundaryLayerNonuniformThickness() {
              }
           }
 
-          constexpr Real Shear1 = 0.18_Real;
-          constexpr Real Shear3 = 0.25_Real;
+          constexpr ConstReal Shear1 = 0.18_Real;
+          constexpr ConstReal Shear3 = 0.25_Real;
           const Real Vt2Layer1 = 1.7_Real * UnresolvedShearConstant * 2.0_Real *
                                  TestN * WindTurbulentScale / 0.25_Real;
           const Real Vt2Layer2 = 1.7_Real * UnresolvedShearConstant * 6.5_Real *
@@ -1540,12 +1540,12 @@ void testBoundaryLayerNonuniformThickness() {
        createHostMirrorCopy(KPPInstance->BulkRichardsonShear);
    const auto BuoyancyJumpH = createHostMirrorCopy(KPPInstance->BuoyancyJump);
 
-   constexpr Real ZPrevious  = 2.0_Real;
-   constexpr Real ZAbove     = 6.5_Real;
-   constexpr Real ZBelow     = 17.5_Real;
-   constexpr Real RiPrevious = 0.05_Real;
-   constexpr Real RiAbove    = 0.10_Real;
-   constexpr Real RiBelow    = 0.40_Real;
+   constexpr ConstReal ZPrevious  = 2.0_Real;
+   constexpr ConstReal ZAbove     = 6.5_Real;
+   constexpr ConstReal ZBelow     = 17.5_Real;
+   constexpr ConstReal RiPrevious = 0.05_Real;
+   constexpr ConstReal RiAbove    = 0.10_Real;
+   constexpr ConstReal RiBelow    = 0.40_Real;
    const Real Slope          = (RiAbove - RiPrevious) / (ZAbove - ZPrevious);
    const Real H              = ZBelow - ZAbove;
    const Real Quadratic      = (RiBelow - RiAbove - Slope * H) / (H * H);
@@ -1747,8 +1747,8 @@ void testSshOffsetInvariance() {
    deepCopy(BVF, 1.0_Real);
    deepCopy(IceFraction, 0.0_Real);
 
-   constexpr Real RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
-   constexpr Real TestN     = 1.0_Real;
+   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal TestN     = 1.0_Real;
    const Real UnresolvedShearConstant =
        Kokkos::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);
@@ -1794,7 +1794,7 @@ void testSshOffsetInvariance() {
 
    // Large enough that an uncorrected geoid-referenced depth shifts the OSBL
    // search across the analytic crossing.
-   constexpr Real TestSsh = 0.75_Real;
+   constexpr ConstReal TestSsh = 0.75_Real;
    runWithSsh(TestSsh);
    const auto BLDShift      = createHostMirrorCopy(KPPInstance->OSBLDepth);
    const auto BLDIndexShift = createHostMirrorCopy(KPPInstance->OSBLDepthIndex);
@@ -1923,10 +1923,10 @@ void testBoundaryLayerLangmuir() {
    Array1DReal IceFraction("KPPMixTest-LangmuirIce", Mesh->NCellsSize);
    Array1DReal Wind("KPPMixTest-LangmuirWind", Mesh->NCellsSize);
 
-   constexpr Real TestUStar = 0.02_Real;
-   constexpr Real TestB0    = -1.0e-7_Real;
-   constexpr Real TestN     = 1.0_Real;
-   constexpr Real RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal TestUStar = 0.02_Real;
+   constexpr ConstReal TestB0    = -1.0e-7_Real;
+   constexpr ConstReal TestN     = 1.0_Real;
+   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
    const Real UnresolvedShearConstant =
        Kokkos::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);
@@ -1998,8 +1998,8 @@ void testBoundaryLayerLangmuir() {
    const auto SuppressedRiH =
        createHostMirrorCopy(KPPInstance->BulkRichardsonNumber);
 
-   constexpr Real ZDepth   = 30.0_Real;
-   constexpr Real ZCenter  = 25.0_Real;
+   constexpr ConstReal ZDepth   = 30.0_Real;
+   constexpr ConstReal ZCenter  = 25.0_Real;
    const Real Enhancement  = Kokkos::sqrt(3.0_Real);
    const Real DisabledZeta = KPP::SurfaceLayerExtent * ZDepth * VonKar *
                              TestB0 / (TestUStar * TestUStar * TestUStar);
@@ -2075,9 +2075,9 @@ void testBoundaryLayerSmoothing() {
    Array1DReal IceFraction("KPPMixTest-SmoothingIce", Mesh->NCellsSize);
    Array1DReal Wind;
 
-   constexpr Real TestUStar = 0.02_Real;
-   constexpr Real TestN     = 1.0_Real;
-   constexpr Real RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal TestUStar = 0.02_Real;
+   constexpr ConstReal TestN     = 1.0_Real;
+   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
    const Real UnresolvedShearConstant =
        Kokkos::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);

@@ -90,10 +90,10 @@ void SplitExplicitBarotropicPCStepper::doBarotropicVelocityUpdate(
    const Real InvBtrVelAvgCount  = 1._Real / (NBtrSubcycles + 1);
    const Real InvBtrFluxAvgCount = 1._Real / NBtrSubcycles;
    // Forward-backward feedback weights for the predictor-corrector subcycle.
-   constexpr Real Gamma1     = 0.5333_Real;
-   constexpr Real Gamma2     = 0.5333_Real;
-   constexpr Real Gamma3     = 1.0_Real;
-   constexpr Real RhoGravity = RhoSw * Gravity;
+   constexpr ConstReal Gamma1     = 0.5333_Real;
+   constexpr ConstReal Gamma2     = 0.5333_Real;
+   constexpr ConstReal Gamma3     = 1.0_Real;
+   constexpr ConstReal RhoGravity = RhoSw * Gravity;
 
    Pacer::start("SE-RK2:stage2BtrPC", 2);
 
@@ -287,7 +287,7 @@ void SplitExplicitBarotropicPCStepper::doBarotropicVelocityUpdate(
                     EdgeSignOnCell(ICell, J) * DvEdge(JEdge) * PredictorBtrFlux;
              }
 
-             constexpr Real SurfaceFreshwaterFlux = 0._Real;
+             constexpr ConstReal SurfaceFreshwaterFlux = 0._Real;
              BtrPressAnomalySubcyclePre(ICell) =
                  BtrPressAnomalySubcycleCur(ICell) +
                  BtrDt * (BtrFluxDivTend / AreaCell(ICell) +

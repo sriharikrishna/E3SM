@@ -358,7 +358,7 @@ class SecondDerivativeOnCell {
       }
       if (ZC[0] == 1.0_Real)
          ThetaAbs = Pii / 2._Real;
-      else if (1 - ZC[0] < 1.0e-6)
+      else if (1 - ZC[0] < 1.0e-6_Real)
          ThetaAbs = Pii / 2._Real - (1 - ZC[0]) * std::atan2(YC[0], XC[0]);
       else
          ThetaAbs =

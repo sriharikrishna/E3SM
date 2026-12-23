@@ -39,8 +39,8 @@ KOKKOS_FUNCTION Real geomHeightInterface(int K, Real Lon, Real Lat,
    return Z0 - K * DZ;
 }
 
-constexpr Real H0    = 2e4;
-constexpr Real Alpha = 0.4;
+constexpr ConstReal H0    = 2e4;
+constexpr ConstReal Alpha = 0.4;
 
 KOKKOS_FUNCTION Real specVol(Real Lon, Real Lat, Real Z) {
    return 1 / RhoSw *

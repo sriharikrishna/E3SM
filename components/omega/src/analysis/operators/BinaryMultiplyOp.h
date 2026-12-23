@@ -273,7 +273,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
          parallelFor(
              {NHorizOwned}, KOKKOS_LAMBDA(int IHoriz) {
                 Output(IHoriz) =
-                    static_cast<ScalarT>(static_cast<Real>(Data1(IHoriz)) *
+                    castTo<ScalarT>(static_cast<Real>(Data1(IHoriz)) *
                                          static_cast<Real>(Data2(IHoriz)));
              });
 
@@ -297,7 +297,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
                    parallelForInner(
                        Team, KRange, INNER_LAMBDA(int KIdx) {
                           const I4 K        = KMin + KIdx;
-                          Output(IHoriz, K) = static_cast<ScalarT>(
+                          Output(IHoriz, K) = castTo<ScalarT>(
                               static_cast<Real>(Data1(IHoriz, K)) * Data2Val);
                        });
                 });
@@ -313,7 +313,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
                    parallelForInner(
                        Team, KRange, INNER_LAMBDA(int KIdx) {
                           const I4 K        = KMin + KIdx;
-                          Output(IHoriz, K) = static_cast<ScalarT>(
+                          Output(IHoriz, K) = castTo<ScalarT>(
                               static_cast<Real>(Data1(IHoriz, K)) *
                               static_cast<Real>(Data2(IHoriz, K)));
                        });
@@ -342,7 +342,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
                    parallelForInner(
                        Team, KRange, INNER_LAMBDA(int KIdx) {
                           const I4 K            = KMin + KIdx;
-                          Output(I0, IHoriz, K) = static_cast<ScalarT>(
+                          Output(I0, IHoriz, K) = castTo<ScalarT>(
                               static_cast<Real>(Data1(I0, IHoriz, K)) *
                               Data2Val);
                        });
@@ -359,7 +359,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
                    parallelForInner(
                        Team, KRange, INNER_LAMBDA(int KIdx) {
                           const I4 K            = KMin + KIdx;
-                          Output(I0, IHoriz, K) = static_cast<ScalarT>(
+                          Output(I0, IHoriz, K) = castTo<ScalarT>(
                               static_cast<Real>(Data1(I0, IHoriz, K)) *
                               static_cast<Real>(Data2(I0, IHoriz, K)));
                        });

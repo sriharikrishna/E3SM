@@ -291,8 +291,8 @@ template <typename ArrayT> class HorzMeanOp : public AnalysisOperator {
       // Concatenated reduction buffer: [Num(0..NVert-1), Den(0..NVert-1)]
       std::vector<R8> LocalSums(2 * NVert, 0.0);
       for (I4 K = 0; K < NVert; ++K) {
-         LocalSums[K]         = static_cast<R8>(LocalNumHost(K));
-         LocalSums[NVert + K] = static_cast<R8>(LocalDenHost(K));
+         LocalSums[K]         = castTo<R8>(LocalNumHost(K));
+         LocalSums[NVert + K] = castTo<R8>(LocalDenHost(K));
       }
 
       // Single global reduction over the concatenated numerator/denominator

@@ -1756,9 +1756,9 @@ int testKPPNonLocalTracerFluxOnCell(int NVertLayers, int NTracers, Real RTol) {
    const auto Mesh   = HorzMesh::getDefault();
    const auto VCoord = VertCoord::getDefault();
 
-   constexpr Real InitialTendency = 0.375_Real;
-   constexpr Real FluxScale       = 0.25_Real;
-   constexpr Real ProfileScale    = 0.01_Real;
+   constexpr ConstReal InitialTendency = 0.375_Real;
+   constexpr ConstReal FluxScale       = 0.25_Real;
+   constexpr ConstReal ProfileScale    = 0.01_Real;
 
    Array2DReal SurfaceTracerFlux("SurfaceTracerFlux", NTracers,
                                  Mesh->NCellsSize);
