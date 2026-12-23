@@ -426,7 +426,7 @@ Error testDenMixedLayerDepth(bool SetupExact) {
 
                  Real Dens;
                  if (SetupExact) {
-                    Dens = K < KDen ? RhoSw : RhoSw + (1 + 1e-6) * DenThreshold;
+                    Dens = K < KDen ? Real(RhoSw) : Real(RhoSw + (1 + 1e-6) * DenThreshold);
                  } else {
                     Dens = RhoSw + DenThreshold * (Depth / ExactDepth) *
                                        (Depth / ExactDepth);
@@ -730,7 +730,8 @@ int main(int argc, char *argv[]) {
 
    const MPI_Comm Comm = MPI_COMM_WORLD;
 
-   MPI_Init(&argc, &argv);
+   AMPI_Init(&argc, &argv);
+   mpiTypes = new MpiTypes();
    Pacer::initialize(Comm);
    Pacer::setPrefix("Omega:");
 
@@ -747,7 +748,8 @@ int main(int argc, char *argv[]) {
    CHECK_ERROR_ABORT(Err, "Submeso Eddies Unit Tests FAIL");
 
    Pacer::finalize();
-   MPI_Finalize();
+   delete mpiTypes;
+   AMPI_Finalize();
 
    return 0;
 

@@ -34,6 +34,20 @@ namespace OMEGA {
 /// combinations of scalar type, rank, and memory location. The macro takes a
 /// single argument X which should be a macro that processes each
 /// (DType, Rank, MemLoc, ArrayT) tuple.
+// Under CoDiPack, Real is a distinct (active) type, so model fields of type
+// Real need their own operator variants.
+#ifdef USE_CODIPACK
+#define OMEGA_ANALYSIS_REAL_ARRAY_TYPES(X)                    \
+   X(ArrayDataType::Real, 1, ArrayMemLoc::Both, Array1DReal)   \
+   X(ArrayDataType::Real, 1, ArrayMemLoc::Device, Array1DReal) \
+   X(ArrayDataType::Real, 2, ArrayMemLoc::Both, Array2DReal)   \
+   X(ArrayDataType::Real, 2, ArrayMemLoc::Device, Array2DReal) \
+   X(ArrayDataType::Real, 3, ArrayMemLoc::Both, Array3DReal)   \
+   X(ArrayDataType::Real, 3, ArrayMemLoc::Device, Array3DReal)
+#else
+#define OMEGA_ANALYSIS_REAL_ARRAY_TYPES(X)
+#endif
+
 #define OMEGA_ANALYSIS_ARRAY_TYPES(X)                      \
    /* 1D Arrays */                                         \
    X(ArrayDataType::I4, 1, ArrayMemLoc::Both, Array1DI4)   \
@@ -61,7 +75,8 @@ namespace OMEGA {
    X(ArrayDataType::R4, 3, ArrayMemLoc::Both, Array3DR4)   \
    X(ArrayDataType::R4, 3, ArrayMemLoc::Device, Array3DR4) \
    X(ArrayDataType::R8, 3, ArrayMemLoc::Both, Array3DR8)   \
-   X(ArrayDataType::R8, 3, ArrayMemLoc::Device, Array3DR8) //               \
+   X(ArrayDataType::R8, 3, ArrayMemLoc::Device, Array3DR8)   \
+   OMEGA_ANALYSIS_REAL_ARRAY_TYPES(X) //               \
 //   /* 4D Arrays */                                                       \
 //   X(ArrayDataType::I4, 4, ArrayMemLoc::Both, Array4DI4)                 \
 //   X(ArrayDataType::I4, 4, ArrayMemLoc::Device, Array4DI4)               \
@@ -235,6 +250,16 @@ class AnalysisOpFactory {
 #undef REGISTER_2D_VARIANT
    } // end register2DVariants
 
+   /// "Real" operators accept the model's floating type. Upstream Real is R8,
+   /// so under CoDiPack (Real active) R8 arrays are accepted as well.
+   template <typename V>
+   static constexpr bool isModelFloat =
+       std::is_same_v<V, Real>
+#ifdef USE_CODIPACK
+       || std::is_same_v<V, R8>
+#endif
+       ;
+
    /// Registers only 2D Real array type variants of a templated operator class.
    /// Used for operators that only support 2D Real arrays. Uses SFINAE to
    /// prevent template instantiation for non-2D or non-Real array types at
@@ -244,7 +269,7 @@ class AnalysisOpFactory {
    template <template <typename> class OperatorTemplate, typename ArrayT>
    static std::enable_if_t<
        ArrayRank<ArrayT>::Is2D &&
-           std::is_same_v<typename ArrayT::non_const_value_type, Real>,
+           isModelFloat<typename ArrayT::non_const_value_type>,
        void>
    register2DRealVariantHelper(const std::string &baseName,
                                const std::string &typeName,
@@ -260,7 +285,7 @@ class AnalysisOpFactory {
    template <template <typename> class OperatorTemplate, typename ArrayT>
    static std::enable_if_t<
        !ArrayRank<ArrayT>::Is2D ||
-           !std::is_same_v<typename ArrayT::non_const_value_type, Real>,
+           !isModelFloat<typename ArrayT::non_const_value_type>,
        void>
    register2DRealVariantHelper(const std::string &, const std::string &,
                                const std::string &) {

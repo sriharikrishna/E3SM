@@ -187,6 +187,8 @@ namespace Kokkos {
   KOKKOS_CODI_MATH(atan);
   KOKKOS_CODI_MATH(log);
   KOKKOS_CODI_MATH(log10);
+  KOKKOS_CODI_MATH(erf);
+  KOKKOS_CODI_MATH(erfc);
 #undef KOKKOS_CODI_MATH
 
   KOKKOS_INLINE_FUNCTION bool isnan(const OMEGA::Real &x) {
@@ -232,8 +234,14 @@ namespace OMEGA {
 KOKKOS_INLINE_FUNCTION PassiveReal passive(const Real &x) {
    return codi::RealTraits::getPassiveValue(x);
 }
+/// Plain arithmetic values pass through unchanged, so generic code (e.g.
+/// tests reading mixed I4/Real arrays) can call passive() on anything.
+template <typename T, std::enable_if_t<std::is_arithmetic_v<T>, int> = 0>
+KOKKOS_INLINE_FUNCTION T passive(T x) {
+   return x;
+}
 #else
-KOKKOS_INLINE_FUNCTION Real passive(Real x) { return x; }
+template <typename T> KOKKOS_INLINE_FUNCTION T passive(T x) { return x; }
 #endif
 
 /// static_cast replacement for type-generic code (e.g. analysis operators

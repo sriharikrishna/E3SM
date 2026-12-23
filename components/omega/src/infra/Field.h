@@ -346,6 +346,19 @@ class Field {
                      R8 &Value                ///< [out] R8 Value of metadata
    );
 
+#ifdef USE_CODIPACK
+   /// CoDiPack Real: metadata is stored passively; read it as PassiveReal
+   /// and return it as an active value with zero derivative.
+   Error getMetadata(const std::string &Name, ///< [in] Name of metadata to get
+                     Real &Value              ///< [out] Real Value of metadata
+   ) {
+      PassiveReal Tmp = 0;
+      Error Err       = getMetadata(Name, Tmp);
+      Value           = Tmp;
+      return Err;
+   }
+#endif
+
    /// Retrieves the value of the metadata associated with a given name
    /// This specific version of the overloaded interface coerces the value
    /// to a bool type

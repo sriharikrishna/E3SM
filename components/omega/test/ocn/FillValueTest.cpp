@@ -155,7 +155,8 @@ int main(int argc, char *argv[]) {
 
    Error ErrAll;
 
-   MPI_Init(&argc, &argv);
+   AMPI_Init(&argc, &argv);
+   mpiTypes = new MpiTypes();
    Kokkos::initialize();
    Pacer::initialize(MPI_COMM_WORLD);
    Pacer::setPrefix("Omega:");
@@ -463,7 +464,8 @@ int main(int argc, char *argv[]) {
    Kokkos::finalize();
    int RetVal = ErrAll.isFail() ? 1 : 0;
    MPI_Barrier(MPI_COMM_WORLD);
-   MPI_Finalize();
+   delete mpiTypes;
+   AMPI_Finalize();
 
    return RetVal;
 }

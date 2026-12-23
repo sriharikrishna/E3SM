@@ -1189,7 +1189,8 @@ void vertMixTest() {
 // The test driver for VertMix testing
 int main(int argc, char *argv[]) {
 
-   MPI_Init(&argc, &argv);
+   AMPI_Init(&argc, &argv);
+   mpiTypes = new MpiTypes();
    Kokkos::initialize(argc, argv);
    Pacer::initialize(MPI_COMM_WORLD);
    Pacer::setPrefix("Omega:");
@@ -1199,7 +1200,8 @@ int main(int argc, char *argv[]) {
    LOG_INFO("------ Vertical Mixing Unit Tests Successful ------");
    Kokkos::finalize();
    MPI_Barrier(MPI_COMM_WORLD);
-   MPI_Finalize();
+   delete mpiTypes;
+   AMPI_Finalize();
 
    // if we made it here, it is successful
    return 0;

@@ -379,7 +379,7 @@ void testFixedPropertyFrazilFormationWarm() {
    Real STend = 0.0_Real;
 
    Real CtFreezing =
-       gsw_ct_freezing_poly(AbsSalinityIn, PressureDbIn, 0.0_Real);
+       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureDbIn), 0.0);
 
    ComputeFrazilFormation(AbsSalinityIn, ConservTempIn, PressureDbIn,
                           PseudoThicknessIn, AccMIce, AccMSalt, AccEIce, HTend,
@@ -458,7 +458,7 @@ void testFixedPropertyFrazilFormationCold() {
    Real STend = 0.0_Real;
 
    Real CtFreezing =
-       gsw_ct_freezing_poly(AbsSalinityIn, PressureDbIn, 0.0_Real);
+       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureDbIn), 0.0);
 
    ComputeFrazilFormation(AbsSalinityIn, ConservTempIn, PressureDbIn,
                           PseudoThicknessIn, AccMIce, AccMSalt, AccEIce, HTend,
@@ -527,7 +527,7 @@ void testFixedPropertyFrazilFormationMassLimit() {
    Real STend = 0.0_Real;
 
    Real CtFreezing =
-       gsw_ct_freezing_poly(AbsSalinityIn, PressureDbIn, 0.0_Real);
+       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureDbIn), 0.0);
 
    ComputeFrazilFormation(AbsSalinityIn, ConservTempIn, PressureDbIn,
                           PseudoThicknessIn, AccMIce, AccMSalt, AccEIce, HTend,
@@ -576,7 +576,7 @@ void testFrazilMeltMassLimit() {
    Real TTend    = 0.0_Real;
    Real STend    = 0.0_Real;
    Real CtFreezing =
-       gsw_ct_freezing_poly(AbsSalinityIn, PressureDbIn, 0.0_Real);
+       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureDbIn), 0.0);
 
    ComputeFrazilMelt(AbsSalinityIn, ConservTempIn, PressureDbIn,
                      PseudoThicknessIn, AccMIce, AccMLiq, AccMSalt, AccELiq,
@@ -639,7 +639,7 @@ void testFixedPropertyFrazilMeltMassLimit() {
    Real TTend     = 0.0_Real;
    Real STend     = 0.0_Real;
    Real CtFreezing =
-       gsw_ct_freezing_poly(AbsSalinityIn, PressureDbIn, 0.0_Real);
+       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureDbIn), 0.0);
 
    ComputeFrazilMelt(AbsSalinityIn, ConservTempIn, PressureDbIn,
                      PseudoThicknessIn, SumIce, SumSalt, SumEnergy, HTend,
@@ -950,7 +950,8 @@ void frazilTest(const std::string &MeshFile = "OmegaMesh.nc") {
 }
 
 int main(int argc, char *argv[]) {
-   MPI_Init(&argc, &argv);
+   AMPI_Init(&argc, &argv);
+   mpiTypes = new MpiTypes();
    Kokkos::initialize(argc, argv);
    Pacer::initialize(MPI_COMM_WORLD);
    Pacer::setPrefix("Omega:");
@@ -961,7 +962,8 @@ int main(int argc, char *argv[]) {
 
    Pacer::finalize();
    Kokkos::finalize();
-   MPI_Finalize();
+   delete mpiTypes;
+   AMPI_Finalize();
 
    return 0;
 }

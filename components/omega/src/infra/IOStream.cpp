@@ -1958,8 +1958,17 @@ IO::IODataType IOStream::getFieldIOType(
       ReturnType = IO::IOTypeR4;
       break;
    case ArrayDataType::R8:
-   case ArrayDataType::Real:
       if (ReducePrecision and !FieldPtr->retainPrecision()) {
+         ReturnType = IO::IOTypeR4;
+      } else {
+         ReturnType = IO::IOTypeR8;
+      }
+      break;
+   case ArrayDataType::Real:
+      // The Real IO buffer holds PassiveReal, so a single-precision build
+      // (PassiveReal = R4) must use R4 here to match the buffer size.
+      if ((ReducePrecision and !FieldPtr->retainPrecision()) ||
+          sizeof(PassiveReal) == sizeof(R4)) {
          ReturnType = IO::IOTypeR4;
       } else {
          ReturnType = IO::IOTypeR8;

@@ -618,7 +618,7 @@ int testsecondderivativeoncellDeterminePlanerPatchGeometry(Real RTol) {
       OMEGA::deepCopy(YPH, YP);
       OMEGA::deepCopy(Angle2DH, Angle2D);
       for (int i = 0; i < 6; ++i) {
-         const Real RTol    = sizeof(Real) == 4 ? 1e-3 : 1e-5;
+         const Real RTol    = sizeof(PassiveReal) == 4 ? 1e-3 : 1e-5;
          const double theta = -Pii / 2 + (5 == i ? -Pii / 3 : i * Pii / 3);
          const double x     = CtoC * std::cos(theta);
          const double y     = CtoC * std::sin(theta);
@@ -701,7 +701,7 @@ int testsecondderivativeoncellLeastSquaresFit(Real RTol) {
    OMEGA::deepCopy(BH, B);
    for (int i = 0; i < MaxMaxEdges; ++i) {
       for (int j = 0; j < MaxMaxEdges; ++j) {
-         const Real RTol = sizeof(Real) == 4 ? 1e-3 : 1e-5;
+         const Real RTol = sizeof(PassiveReal) == 4 ? 1e-3 : 1e-5;
          const Real m    = (i < 6 && j < 7) ? M[i][j] : 0;
          if (i < 6 && j < 7 && !m) {
             if (1e-12 < std::abs(BH(i, j))) {
@@ -930,7 +930,7 @@ int testsecondderivativeoncellDetermineSphericalPatchGeometry(Real RTol) {
       auto YPH      = createHostMirrorCopy(YP);
       auto Angle2DH = createHostMirrorCopy(Angle2D);
       for (int i = 0; i < 6; ++i) {
-         const Real RTol = sizeof(Real) == 4 ? 1e-3 : 1e-5;
+         const Real RTol = sizeof(PassiveReal) == 4 ? 1e-3 : 1e-5;
          T[0] = T[1] = 0;
          for (int J = 0; J < 6; ++J)
             for (int K = 0; K < 2; ++K)
@@ -1047,7 +1047,7 @@ int operatorsTest(const std::string &MeshFile = DefaultMeshFile) {
       LOG_CRITICAL("OperatorsTest: Error initializing");
    }
 
-   const Real RTol = sizeof(Real) == 4 ? 1e-2 : 1e-10;
+   const Real RTol = sizeof(PassiveReal) == 4 ? 1e-2 : 1e-10;
 
    Err += testDivergence(RTol);
    Err += testGradient(RTol);

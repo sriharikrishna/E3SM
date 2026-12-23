@@ -291,7 +291,7 @@ void OceanState::defineFields() {
        Field::create(NormalVelocity_dx_FldName,               // field name
                      "derivative Velocity component normal to edge", // long Name
 								     // fix the next two
-                     "m/s",                               // units
+                     "m s-1", // units (d/dp of velocity, p dimensionless)
                      "sea_water_velocity",                // CF standard Name
                      -9.99E+10,                           // min valid value
                      9.99E+10,                            // max valid value

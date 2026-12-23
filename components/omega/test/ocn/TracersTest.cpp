@@ -471,7 +471,6 @@ int main(int argc, char *argv[]) {
    }
    Pacer::finalize();
    Kokkos::finalize();
-   AMPI_Finalize();
    delete mpiTypes;
    AMPI_Finalize();
 

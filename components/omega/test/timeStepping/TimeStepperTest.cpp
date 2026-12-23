@@ -501,20 +501,20 @@ int timeStepperTest(const std::string &MeshFile = "OmegaMesh.nc") {
 
    // Test convergence rate of different time steppers
 
-   Real ExpectedOrder = 4;
-   Real ATol          = 0.1;
+   PassiveReal ExpectedOrder = 4;
+   PassiveReal ATol          = 0.1;
    Err += testTimeStepper("RungeKutta4", TimeStepperType::RungeKutta4,
-                          ExpectedOrder.getValue(), ATol.getValue());
+                          ExpectedOrder, ATol);
 
    ExpectedOrder = 1;
    ATol          = 0.1;
    Err += testTimeStepper("ForwardBackward", TimeStepperType::ForwardBackward,
-                          ExpectedOrder.getValue(), ATol.getValue());
+                          ExpectedOrder, ATol);
 
    ExpectedOrder = 2;
    ATol          = 0.1;
    Err += testTimeStepper("RungeKutta2", TimeStepperType::RungeKutta2,
-                          ExpectedOrder.getValue(), ATol.getValue());
+                          ExpectedOrder, ATol);
 
    ExpectedOrder = 1;
    ATol          = 0.15;

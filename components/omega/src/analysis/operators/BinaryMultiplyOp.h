@@ -99,7 +99,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
          }
       } else {
          // For vertical expansion case, validate horizontal dimensions match
-         auto Data2_1D = Field2->template getDataArray<Array1DReal>();
+         auto Data2_1D = get1DAsReal(Field2);
          if (Data1.extent(Rank1 - 2) != Data2_1D.extent(0)) {
             ABORT_ERROR("BinaryMultiplyOp: Horizontal dimension mismatch for "
                         "vertical expansion: "
@@ -286,7 +286,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
 
          if (IsVerticalExpansion) {
             // Vertical expansion: Data2 is 1D, replicate across vertical layers
-            auto Data2_1D = Field2->template getDataArray<Array1DReal>();
+            auto Data2_1D = get1DAsReal(Field2);
             parallelForOuter(
                 "BinaryMultiply2D_VertExpand", LaunchConfig({NHorizOwned}),
                 KOKKOS_LAMBDA(int IHoriz, const TeamMember &Team) {
@@ -330,7 +330,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
 
          if (IsVerticalExpansion) {
             // Vertical expansion: Data2 is 1D, replicate across vertical layers
-            auto Data2_1D = Field2->template getDataArray<Array1DReal>();
+            auto Data2_1D = get1DAsReal(Field2);
             parallelForOuter(
                 "BinaryMultiply3D_VertExpand",
                 LaunchConfig({Dim0, NHorizOwned}),
@@ -391,6 +391,35 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
 
    /// Whether Field2 is 1D and should be replicated across vertical dimension
    bool IsVerticalExpansion;
+
+   /// The 1D multiplier as a Real array, whatever its stored type. Without
+   /// CoDiPack Array1DReal is Array1DR8 (or R4) and is returned directly;
+   /// under CoDiPack an R8/R4/I4/I8 field is converted to a Real copy.
+   template <typename A> static Array1DReal toReal1D(const A &In) {
+      Array1DReal Out("BinaryMultiplyData2", In.extent(0));
+      parallelFor(
+          {static_cast<I4>(In.extent(0))},
+          KOKKOS_LAMBDA(int I) { Out(I) = static_cast<Real>(In(I)); });
+      return Out;
+   }
+   static Array1DReal get1DAsReal(const std::shared_ptr<Field> &F) {
+      switch (F->getType()) {
+      case ArrayDataType::Real:
+         return F->template getDataArray<Array1DReal>();
+#ifdef USE_CODIPACK
+      case ArrayDataType::R8:
+         return toReal1D(F->template getDataArray<Array1DR8>());
+      case ArrayDataType::R4:
+         return toReal1D(F->template getDataArray<Array1DR4>());
+      case ArrayDataType::I4:
+         return toReal1D(F->template getDataArray<Array1DI4>());
+      case ArrayDataType::I8:
+         return toReal1D(F->template getDataArray<Array1DI8>());
+#endif
+      default:
+         return F->template getDataArray<Array1DReal>();
+      }
+   }
 
    /// Min active layer index for each horizontal point (only for 2D/3D arrays)
    Array1DI4 MinLayer;

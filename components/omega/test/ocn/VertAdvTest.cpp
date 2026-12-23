@@ -414,7 +414,7 @@ int main(int argc, char *argv[]) {
                 TracerArray(0, 0, KStart + K) = 1._Real;
              });
          Real Dt = 0.5_Real;
-         TimeInterval TimeStep(Dt, TimeUnits::Seconds);
+         TimeInterval TimeStep(passive(Dt), TimeUnits::Seconds);
 
          const I4 NTSteps = 100;
 

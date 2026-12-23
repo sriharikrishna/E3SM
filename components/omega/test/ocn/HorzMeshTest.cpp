@@ -77,39 +77,27 @@ void initHorzMeshTest() {
 
 //------------------------------------------------------------------------------
 // Computes the distance of a x,y,z coordinate from the origin
-#ifdef USE_CODIPACK
-Real distance(Real X, Real Y, Real Z) {
-#else
 R8 distance(R8 X, R8 Y, R8 Z) {
-  return sqrt(X * X + Y * Y + Z * Z);
+
+   R8 Dist = sqrt(X * X + Y * Y + Z * Z);
+   return Dist;
 }
 
 //------------------------------------------------------------------------------
 // Computes the distance between two lon/lat points on the sphere
-#ifdef USE_CODIPACK
-Real sphereDistance(Real Lon1, Real Lat1, Real Lon2, Real Lat2) {
-   Real
-#else
-R8 sphereDistance(R8 lon1, R8 lat1, R8 lon2, R8 lat2) {
-  R8
-#endif
-    Arg = sqrt(pow(sin(0.5 * (Lat1 - Lat2)), 2) +
+R8 sphereDistance(R8 Lon1, R8 Lat1, R8 Lon2, R8 Lat2) {
+
+   R8 Arg = sqrt(pow(sin(0.5 * (Lat1 - Lat2)), 2) +
                  cos(Lat2) * cos(Lat1) * pow(sin(0.5 * (Lon1 - Lon2)), 2));
-  return 2.0 * asin(Arg);
+   return 2.0 * asin(Arg);
 }
 
 //------------------------------------------------------------------------------
 // Computes the longitude of a point given its Cartesian coordinates
-#ifdef USE_CODIPACK
-Real computeLon(Real X, Real Y, Real Z) {
-   Real
-#else
 R8 computeLon(R8 X, R8 Y, R8 Z) {
-   R8
-#endif
 
-     Lon = atan2(Y, X);
-   decltype(Lon) Pi  = 4.0 * atan(1.0);
+   R8 Lon = atan2(Y, X);
+   R8 Pi  = 4.0 * atan(1.0);
    if (Lon < 0.0) {
       Lon = 2.0 * Pi + Lon;
    }
@@ -118,28 +106,20 @@ R8 computeLon(R8 X, R8 Y, R8 Z) {
 
 //------------------------------------------------------------------------------
 // Computes the latitude of a point given its Cartesian coordinates
-#ifdef USE_CODIPACK
-Real computeLat(Real x, Real y, Real z) {
-   Real
-#else
 R8 computeLat(R8 X, R8 Y, R8 Z) {
-   R8
-#endif
-     Dist = distance(X, Y, Z);
-   decltype(Dist) Lat  = asin(Z / Dist);
+
+   R8 Dist = distance(X, Y, Z);
+   R8 Lat  = asin(Z / Dist);
 
    return Lat;
 }
 
 //------------------------------------------------------------------------------
 // Computes coriolis parameter for a given latitude
-#ifdef USE_CODIPACK
-Real coriolis(Real Lat) {
-#else
 R8 coriolis(R8 Lat) {
 
    R8 Omega = 7.29212e-5;
-   decltype(coriolis(0.0)) F = 2.0 * Omega * sin(Lat);
+   R8 F     = 2.0 * Omega * sin(Lat);
 
    return F;
 }
@@ -199,18 +179,13 @@ int main(int argc, char *argv[]) {
       // Check that all cell centers are a uniform distance from the origin
       // Tests that the Cartesian coordinates for cell centers have been read in
       // corectly
-#ifdef USE_CODIPACK
-      Real
-#else
-      R8
-#endif
-          SphereRadius =
-          distance(Mesh->XCellH(0), Mesh->YCellH(0), Mesh->ZCellH(0));
-      decltype(SphereRadius) Dist;
+      R8 SphereRadius =
+          distance(passive(Mesh->XCellH(0)), passive(Mesh->YCellH(0)), passive(Mesh->ZCellH(0)));
+      R8 Dist;
       I4 Count = 0;
       for (int Cell = 0; Cell < LocCells; Cell++) {
-         Dist = distance(Mesh->XCellH(Cell), Mesh->YCellH(Cell),
-                         Mesh->ZCellH(Cell));
+         Dist = distance(passive(Mesh->XCellH(Cell)), passive(Mesh->YCellH(Cell)),
+                         passive(Mesh->ZCellH(Cell)));
          if (abs(SphereRadius - Dist) > Tol)
             Count++;
       }
@@ -241,18 +216,19 @@ int main(int argc, char *argv[]) {
       // values that have been read in
       // Tests that the lon/lat coordinates for cell
       // centers have been read in correctly
-      decltype(SphereRadius) Lon, Lat;
+      R8 Lon;
+      R8 Lat;
       Count = 0;
       for (int Cell = 0; Cell < LocCells; Cell++) {
 
-         Lon = computeLon(Mesh->XCellH(Cell), Mesh->YCellH(Cell),
-                          Mesh->ZCellH(Cell));
-         Lat = computeLat(Mesh->XCellH(Cell), Mesh->YCellH(Cell),
-                          Mesh->ZCellH(Cell));
+         Lon = computeLon(passive(Mesh->XCellH(Cell)), passive(Mesh->YCellH(Cell)),
+                          passive(Mesh->ZCellH(Cell)));
+         Lat = computeLat(passive(Mesh->XCellH(Cell)), passive(Mesh->YCellH(Cell)),
+                          passive(Mesh->ZCellH(Cell)));
 
-         if (abs(Lon - Mesh->LonCellH(Cell)) > Tol)
+         if (abs(Lon - passive(Mesh->LonCellH(Cell))) > Tol)
             Count++;
-         if (abs(Lat - Mesh->LatCellH(Cell)) > Tol)
+         if (abs(Lat - passive(Mesh->LatCellH(Cell))) > Tol)
             Count++;
       }
 
@@ -277,11 +253,11 @@ int main(int argc, char *argv[]) {
       // Tests that the Cartesian coordinates for edge centers have been read in
       // correctly
       SphereRadius =
-          distance(Mesh->XEdgeH(0), Mesh->YEdgeH(0), Mesh->ZEdgeH(0));
+          distance(passive(Mesh->XEdgeH(0)), passive(Mesh->YEdgeH(0)), passive(Mesh->ZEdgeH(0)));
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
-         Dist = distance(Mesh->XEdgeH(Edge), Mesh->YEdgeH(Edge),
-                         Mesh->ZEdgeH(Edge));
+         Dist = distance(passive(Mesh->XEdgeH(Edge)), passive(Mesh->YEdgeH(Edge)),
+                         passive(Mesh->ZEdgeH(Edge)));
          if (abs(SphereRadius - Dist) > Tol)
             Count++;
       }
@@ -297,14 +273,14 @@ int main(int argc, char *argv[]) {
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
 
-         Lon = computeLon(Mesh->XEdgeH(Edge), Mesh->YEdgeH(Edge),
-                          Mesh->ZEdgeH(Edge));
-         Lat = computeLat(Mesh->XEdgeH(Edge), Mesh->YEdgeH(Edge),
-                          Mesh->ZEdgeH(Edge));
+         Lon = computeLon(passive(Mesh->XEdgeH(Edge)), passive(Mesh->YEdgeH(Edge)),
+                          passive(Mesh->ZEdgeH(Edge)));
+         Lat = computeLat(passive(Mesh->XEdgeH(Edge)), passive(Mesh->YEdgeH(Edge)),
+                          passive(Mesh->ZEdgeH(Edge)));
 
-         if (abs(Lon - Mesh->LonEdgeH(Edge)) > Tol)
+         if (abs(Lon - passive(Mesh->LonEdgeH(Edge))) > Tol)
             Count++;
-         if (abs(Lat - Mesh->LatEdgeH(Edge)) > Tol)
+         if (abs(Lat - passive(Mesh->LatEdgeH(Edge))) > Tol)
             Count++;
       }
 
@@ -332,11 +308,11 @@ int main(int argc, char *argv[]) {
       // Tests that the Cartesian coordinates for vertices have been read in
       // correctly
       SphereRadius =
-          distance(Mesh->XVertexH(0), Mesh->YVertexH(0), Mesh->ZVertexH(0));
+          distance(passive(Mesh->XVertexH(0)), passive(Mesh->YVertexH(0)), passive(Mesh->ZVertexH(0)));
       Count = 0;
       for (int Vertex = 0; Vertex < LocVertices; Vertex++) {
-         Dist = distance(Mesh->XVertexH(Vertex), Mesh->YVertexH(Vertex),
-                         Mesh->ZVertexH(Vertex));
+         Dist = distance(passive(Mesh->XVertexH(Vertex)), passive(Mesh->YVertexH(Vertex)),
+                         passive(Mesh->ZVertexH(Vertex)));
          if (abs(SphereRadius - Dist) > Tol)
             Count++;
       }
@@ -352,15 +328,15 @@ int main(int argc, char *argv[]) {
       Count = 0;
       for (int Vertex = 0; Vertex < LocVertices; Vertex++) {
 
-         Lon = computeLon(Mesh->XVertexH(Vertex), Mesh->YVertexH(Vertex),
-                          Mesh->ZVertexH(Vertex));
-         Lat = computeLat(Mesh->XVertexH(Vertex), Mesh->YVertexH(Vertex),
-                          Mesh->ZVertexH(Vertex));
+         Lon = computeLon(passive(Mesh->XVertexH(Vertex)), passive(Mesh->YVertexH(Vertex)),
+                          passive(Mesh->ZVertexH(Vertex)));
+         Lat = computeLat(passive(Mesh->XVertexH(Vertex)), passive(Mesh->YVertexH(Vertex)),
+                          passive(Mesh->ZVertexH(Vertex)));
 
-         if (abs(Lon - Mesh->LonVertexH(Vertex)) > Tol)
+         if (abs(Lon - passive(Mesh->LonVertexH(Vertex))) > Tol)
             Count++;
 
-         if (abs(Lat - Mesh->LatVertexH(Vertex)) > Tol)
+         if (abs(Lat - passive(Mesh->LatVertexH(Vertex))) > Tol)
             Count++;
       }
 
@@ -371,24 +347,16 @@ int main(int argc, char *argv[]) {
       // Find the global sum of all the local cell areas
       // and compares to reasonable value for Earth's ocean area
       // Tests that cell areas have been read in correctly
-#ifdef USE_CODIPACK
-      Real LocSumArea = 0;
-      Real SumCellArea;
-#else
       R8 LocSumArea = 0;
       R8 SumCellArea;
-#endif
       for (int Cell = 0; Cell < LocCells; Cell++) {
-         LocSumArea += Mesh->AreaCellH(Cell);
+         LocSumArea += passive(Mesh->AreaCellH(Cell));
       }
       Err = MPI_Allreduce(&LocSumArea, &SumCellArea, 1, MPI_DOUBLE, MPI_SUM,
                           Comm);
       if (Err != MPI_SUCCESS)
          ABORT_ERROR("HorzMeshTest: MPI error summing cell area");
 
-#ifdef USE_CODIPACK
-      Real OceanArea = 3.61e14;
-#else
       R8 OceanArea = 3.61e14;
       if (abs(SumCellArea - OceanArea) / OceanArea > 0.05)
          ABORT_ERROR("HorzMeshTest: Cell area test FAIL");
@@ -398,13 +366,9 @@ int main(int argc, char *argv[]) {
       // and compare to resonable value for the Earth's ocean area
       // Tests that the triangle areas have been read in correctly
       LocSumArea = 0;
-#ifdef USE_CODIPACK
-      Real SumTriangleArea;
-#else
       R8 SumTriangleArea;
-#endif
       for (int Vertex = 0; Vertex < LocVertices; Vertex++) {
-         LocSumArea += Mesh->AreaTriangleH(Vertex);
+         LocSumArea += passive(Mesh->AreaTriangleH(Vertex));
       }
       Err = MPI_Allreduce(&LocSumArea, &SumTriangleArea, 1, MPI_DOUBLE, MPI_SUM,
                           Comm);
@@ -419,14 +383,10 @@ int main(int argc, char *argv[]) {
       // and compare to reasonable value for the Earth's ocean area
       // Tests that the kite areas have been read in correctly
       LocSumArea = 0;
-#ifdef USE_CODIPACK
-      Real SumKiteArea;
-#else
       R8 SumKiteArea;
-#endif
       for (int Vertex = 0; Vertex < LocVertices; Vertex++) {
          for (int i = 0; i < Mesh->VertexDegree; i++) {
-            LocSumArea += Mesh->KiteAreasOnVertexH(Vertex, i);
+            LocSumArea += passive(Mesh->KiteAreasOnVertexH(Vertex, i));
          }
       }
       Err = MPI_Allreduce(&LocSumArea, &SumKiteArea, 1, MPI_DOUBLE, MPI_SUM,
@@ -443,17 +403,17 @@ int main(int argc, char *argv[]) {
       // been read in correctly
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
-         int Cell1 = Mesh->CellsOnEdgeH(Edge, 0);
-         int Cell2 = Mesh->CellsOnEdgeH(Edge, 1);
+         int Cell1 = passive(Mesh->CellsOnEdgeH(Edge, 0));
+         int Cell2 = passive(Mesh->CellsOnEdgeH(Edge, 1));
 
          if ((Cell1 < DefDecomp->NCellsAll) && (Cell2 < DefDecomp->NCellsAll)) {
 
-            decltype(SphereRadius) Dc =
-                sphereDistance(Mesh->LonCellH(Cell1), Mesh->LatCellH(Cell1),
-                               Mesh->LonCellH(Cell2), Mesh->LatCellH(Cell2));
+            R8 Dc =
+                sphereDistance(passive(Mesh->LonCellH(Cell1)), passive(Mesh->LatCellH(Cell1)),
+                               passive(Mesh->LonCellH(Cell2)), passive(Mesh->LatCellH(Cell2)));
             Dc = SphereRadius * Dc;
 
-            if (abs((Dc - Mesh->DcEdgeH(Edge)) / Mesh->DcEdgeH(Edge)) > Tol) {
+            if (abs((Dc - passive(Mesh->DcEdgeH(Edge))) / passive(Mesh->DcEdgeH(Edge))) > Tol) {
                Count++;
             }
          }
@@ -468,19 +428,19 @@ int main(int argc, char *argv[]) {
       // been read in correctly
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
-         int Vertex1 = Mesh->VerticesOnEdgeH(Edge, 0);
-         int Vertex2 = Mesh->VerticesOnEdgeH(Edge, 1);
+         int Vertex1 = passive(Mesh->VerticesOnEdgeH(Edge, 0));
+         int Vertex2 = passive(Mesh->VerticesOnEdgeH(Edge, 1));
 
          if ((Vertex1 < DefDecomp->NVerticesAll) &&
              (Vertex2 < DefDecomp->NVerticesAll)) {
 
-            decltype(SphereRadius) Dv = sphereDistance(
-                Mesh->LonVertexH(Vertex1), Mesh->LatVertexH(Vertex1),
-                Mesh->LonVertexH(Vertex2), Mesh->LatVertexH(Vertex2));
+            R8 Dv = sphereDistance(
+                passive(Mesh->LonVertexH(Vertex1)), passive(Mesh->LatVertexH(Vertex1)),
+                passive(Mesh->LonVertexH(Vertex2)), passive(Mesh->LatVertexH(Vertex2)));
 
             Dv = SphereRadius * Dv;
 
-            if (abs((Dv - Mesh->DvEdgeH(Edge)) / Mesh->DvEdgeH(Edge)) > Tol) {
+            if (abs((Dv - passive(Mesh->DvEdgeH(Edge))) / passive(Mesh->DvEdgeH(Edge))) > Tol) {
                Count++;
             }
          }
@@ -494,7 +454,7 @@ int main(int argc, char *argv[]) {
       // Tests that the edge angles have been read in correctly
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
-         if (abs(Mesh->AngleEdgeH(Edge)) > Pi) {
+         if (abs(passive(Mesh->AngleEdgeH(Edge))) > Pi) {
             Count++;
          }
       }
@@ -508,9 +468,9 @@ int main(int argc, char *argv[]) {
       // Tests that the cell Coriolis values were read in correctly
       Count = 0;
       for (int Cell = 0; Cell < LocCells; Cell++) {
-         decltype(SphereRadius) F = coriolis(Mesh->LatCellH(Cell));
+         R8 F = coriolis(passive(Mesh->LatCellH(Cell)));
 
-         if (abs(F - Mesh->FCellH(Cell)) > Tol) {
+         if (abs(F - passive(Mesh->FCellH(Cell))) > Tol) {
             Count++;
          }
       }
@@ -525,9 +485,9 @@ int main(int argc, char *argv[]) {
       Count = 0;
       for (int Vertex = 0; Vertex < LocVertices; Vertex++) {
 
-         decltype(SphereRadius) F = coriolis(Mesh->LatVertexH(Vertex));
+         R8 F = coriolis(passive(Mesh->LatVertexH(Vertex)));
 
-         if (abs(F - Mesh->FVertexH(Vertex)) > Tol) {
+         if (abs(F - passive(Mesh->FVertexH(Vertex))) > Tol) {
             Count++;
          }
       }
@@ -541,9 +501,9 @@ int main(int argc, char *argv[]) {
       // Tests that the edge Coriolis values were read in correctly
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
-         decltype(SphereRadius) F = coriolis(Mesh->LatEdgeH(Edge));
+         R8 F = coriolis(passive(Mesh->LatEdgeH(Edge)));
 
-         if (abs(F - Mesh->FEdgeH(Edge)) > Tol) {
+         if (abs(F - passive(Mesh->FEdgeH(Edge))) > Tol) {
             Count++;
          }
       }
@@ -557,7 +517,7 @@ int main(int argc, char *argv[]) {
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
          for (int i = 0; i < Mesh->MaxEdges2; i++) {
-            if (abs(Mesh->WeightsOnEdgeH(Edge, i)) > 1.0) {
+            if (abs(passive(Mesh->WeightsOnEdgeH(Edge, i))) > 1.0) {
                Count++;
             }
          }
@@ -571,28 +531,28 @@ int main(int argc, char *argv[]) {
       // Tests that the edge sign values were calculated correctly
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
-         int Cell0 = Mesh->CellsOnEdgeH(Edge, 0);
+         int Cell0 = passive(Mesh->CellsOnEdgeH(Edge, 0));
          int IEdge0;
-         for (int i = 0; i < Mesh->NEdgesOnCellH(Cell0); i++) {
-            if (Mesh->EdgesOnCellH(Cell0, i) == Edge) {
+         for (int i = 0; i < passive(Mesh->NEdgesOnCellH(Cell0)); i++) {
+            if (passive(Mesh->EdgesOnCellH(Cell0, i)) == Edge) {
                IEdge0 = i;
                break;
             }
          }
-         if (abs(Mesh->EdgeSignOnCellH(Cell0, IEdge0) + 1.0) > Tol) {
+         if (abs(passive(Mesh->EdgeSignOnCellH(Cell0, IEdge0)) + 1.0) > Tol) {
             Count++;
          }
 
-         int Cell1 = Mesh->CellsOnEdgeH(Edge, 1);
+         int Cell1 = passive(Mesh->CellsOnEdgeH(Edge, 1));
          if (Cell1 < DefDecomp->NCellsAll) {
             int IEdge1;
-            for (int i = 0; i < Mesh->NEdgesOnCellH(Cell1); i++) {
-               if (Mesh->EdgesOnCellH(Cell1, i) == Edge) {
+            for (int i = 0; i < passive(Mesh->NEdgesOnCellH(Cell1)); i++) {
+               if (passive(Mesh->EdgesOnCellH(Cell1, i)) == Edge) {
                   IEdge1 = i;
                   break;
                }
             }
-            if (abs(Mesh->EdgeSignOnCellH(Cell1, IEdge1) - 1.0) > Tol) {
+            if (abs(passive(Mesh->EdgeSignOnCellH(Cell1, IEdge1)) - 1.0) > Tol) {
                Count++;
             }
          }
@@ -606,27 +566,27 @@ int main(int argc, char *argv[]) {
       // Tests that the edge sign vlues were calculated correctly
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
-         int Vertex0 = Mesh->VerticesOnEdgeH(Edge, 0);
+         int Vertex0 = passive(Mesh->VerticesOnEdgeH(Edge, 0));
          int IEdge0;
          for (int i = 0; i < Mesh->VertexDegree; i++) {
-            if (Mesh->EdgesOnVertexH(Vertex0, i) == Edge) {
+            if (passive(Mesh->EdgesOnVertexH(Vertex0, i)) == Edge) {
                IEdge0 = i;
                break;
             }
          }
-         if (abs(Mesh->EdgeSignOnVertexH(Vertex0, IEdge0) + 1.0) > Tol) {
+         if (abs(passive(Mesh->EdgeSignOnVertexH(Vertex0, IEdge0)) + 1.0) > Tol) {
             Count++;
          }
 
-         int Vertex1 = Mesh->VerticesOnEdgeH(Edge, 1);
+         int Vertex1 = passive(Mesh->VerticesOnEdgeH(Edge, 1));
          int IEdge1;
          for (int i = 0; i < Mesh->VertexDegree; i++) {
-            if (Mesh->EdgesOnVertexH(Vertex1, i) == Edge) {
+            if (passive(Mesh->EdgesOnVertexH(Vertex1, i)) == Edge) {
                IEdge1 = i;
                break;
             }
          }
-         if (abs(Mesh->EdgeSignOnVertexH(Vertex1, IEdge1) - 1.0) > Tol) {
+         if (abs(passive(Mesh->EdgeSignOnVertexH(Vertex1, IEdge1)) - 1.0) > Tol) {
             Count++;
          }
       }
@@ -639,10 +599,7 @@ int main(int argc, char *argv[]) {
       // read values
       // Tests that halo values are read in correctly
       Halo *DefHalo = Halo::getDefault();
-#ifdef USE_CODIPACK
       HostArray1DReal XCellTest("XCellTest", Mesh->NCellsSize);
-#else
-      HostArray1DR8 XCellTest("XCellTest", Mesh->NCellsSize);
       deepCopy(XCellTest, Mesh->XCellH);
 
       for (int Cell = Mesh->NCellsOwned; Cell < Mesh->NCellsAll; Cell++) {
@@ -652,7 +609,7 @@ int main(int argc, char *argv[]) {
 
       Count = 0;
       for (int Cell = 0; Cell < Mesh->NCellsAll; Cell++) {
-         if (Mesh->XCellH(Cell) != XCellTest(Cell)) {
+         if (passive(Mesh->XCellH(Cell)) != XCellTest(Cell)) {
             Count++;
             break;
          }
@@ -665,10 +622,7 @@ int main(int argc, char *argv[]) {
       // Perform halo exhange on owned edge only array and compare
       // read values
       // Tests that halo values are read in correctly
-#ifdef USE_CODIPACK
       HostArray1DReal XEdgeTest("XEdgeTest", Mesh->NEdgesSize);
-#else
-      HostArray1DR8 XEdgeTest("XEdgeTest", Mesh->NEdgesSize);
       deepCopy(XEdgeTest, Mesh->XEdgeH);
 
       for (int Edge = Mesh->NEdgesOwned; Edge < Mesh->NEdgesAll; Edge++) {
@@ -678,7 +632,7 @@ int main(int argc, char *argv[]) {
 
       Count = 0;
       for (int Edge = 0; Edge < Mesh->NEdgesAll; Edge++) {
-         if (Mesh->XEdgeH(Edge) != XEdgeTest(Edge)) {
+         if (passive(Mesh->XEdgeH(Edge)) != XEdgeTest(Edge)) {
             Count++;
             break;
          }
@@ -691,10 +645,7 @@ int main(int argc, char *argv[]) {
       // Perform halo exhange on owned vertex only array and compare
       // read values
       // Tests that halo values are read in correctly
-#ifdef USE_CODIPACK
       HostArray1DReal XVertexTest("XVertexTest", Mesh->NVerticesSize);
-#else
-      HostArray1DR8 XVertexTest("XVertexTest", Mesh->NVerticesSize);
       deepCopy(XVertexTest, Mesh->XVertexH);
 
       for (int Vertex = Mesh->NVerticesOwned; Vertex < Mesh->NVerticesAll;
@@ -705,7 +656,7 @@ int main(int argc, char *argv[]) {
 
       Count = 0;
       for (int Vertex = 0; Vertex < Mesh->NVerticesAll; Vertex++) {
-         if (Mesh->XVertexH(Vertex) != XVertexTest(Vertex)) {
+         if (passive(Mesh->XVertexH(Vertex)) != XVertexTest(Vertex)) {
             Count++;
             break;
          }
@@ -745,9 +696,8 @@ int main(int argc, char *argv[]) {
 
    // Success if we made it here
    LOG_INFO("------ Horz Mesh unit tests successful ------");
-   AMPI_Barrier(MPI_COMM_WORLD);
+   MPI_Barrier(MPI_COMM_WORLD);
    delete mpiTypes;
-   AMPI_Finalize();
    AMPI_Finalize();
 
    // Return success if we made it here

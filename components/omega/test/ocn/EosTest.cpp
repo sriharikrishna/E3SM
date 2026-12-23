@@ -39,7 +39,7 @@ using namespace OMEGA;
 constexpr int NVertLayers = 60;
 
 /// Published values (TEOS-10 and linear) to test against
-const Real TeosSVExpValue =
+const ConstReal TeosSVExpValue =
     0.0009732819628; // Expected value for TEOS-10 specific volume
 const Real LinearExpValue =
     0.0009784735812133072; // Expected value for Linear specific volume
@@ -63,9 +63,9 @@ const Real LinearDCtExpValue = -LinearDRhodT * LinearExpValue * LinearExpValue;
 const Real LinearDSaExpValue = -LinearDRhodS * LinearExpValue * LinearExpValue;
 
 /// Test input values
-const Real Sa = 30.0;           // Absolute Salinity in g/kg
-const Real Ct = 10.0;           // Conservative Temperature in degC
-const Real P  = 1000.0 * Db2Pa; // Pressure in Pa
+const ConstReal Sa = 30.0;           // Absolute Salinity in g/kg
+const ConstReal Ct = 10.0;           // Conservative Temperature in degC
+const ConstReal P  = 1000.0 * Db2Pa; // Pressure in Pa
 
 const I4 KDisp  = 1;     // Displate parcel to K=1 for TEOS-10 eos
 const Real RTol = 1e-10; // Relative tolerance for isApprox checks
@@ -78,9 +78,9 @@ const Real RTol = 1e-10; // Relative tolerance for isApprox checks
 constexpr int NSaTest      = 6;
 constexpr int NCtTest      = 6;
 constexpr int NPTest       = 6;
-const Real SaTest[NSaTest] = {0.0, 5.0, 20.0, 30.0, 35.0, 38.5}; // g/kg
-const Real CtTest[NCtTest] = {-2.0, 0.0, 4.0, 10.0, 25.0, 35.0}; // degC
-const Real PTest[NPTest]   = {0.0,    100.0,  1000.0,
+const ConstReal SaTest[NSaTest] = {0.0, 5.0, 20.0, 30.0, 35.0, 38.5}; // g/kg
+const ConstReal CtTest[NCtTest] = {-2.0, 0.0, 4.0, 10.0, 25.0, 35.0}; // degC
+const ConstReal PTest[NPTest]   = {0.0,    100.0,  1000.0,
                               4000.0, 8000.0, 10000.0}; // dbar
 
 /// Relative tolerance for the specific volume derivative checks against the
@@ -1237,8 +1237,8 @@ void checkValueGswcCtFreezing() {
 
    /// Get freezing temperature from GSW-C library
    double CtFreezGswc = gsw_ct_freezing_poly(Sa, P * Pa2Db, SaturationFrac);
-   double CtFreez =
-       Teos10Eos::calcCtFreezingTeos10(Sa, P * Pa2Db, SaturationFrac);
+   double CtFreez = passive(
+       Teos10Eos::calcCtFreezingTeos10(Sa, P * Pa2Db, SaturationFrac));
 
    /// Check the value against the GSW-C value
    bool Check = isApprox(CtFreezGswc, CtFreez, RTol);
@@ -1251,8 +1251,8 @@ void checkValueGswcCtFreezing() {
 
 /// Relative difference between two values, zero when both vanish
 Real relDiff(Real X, Real Y) {
-   const Real Scale = std::max(std::abs(X), std::abs(Y));
-   return Scale > 0.0 ? std::abs(X - Y) / Scale : 0.0;
+   const Real Scale = Kokkos::max(Kokkos::abs(X), Kokkos::abs(Y));
+   return Scale > 0.0 ? Real(Kokkos::abs(X - Y) / Scale) : Real(0.0);
 }
 
 /// Test the TEOS-10 specific volume derivatives against the GSW-C library over
@@ -1286,9 +1286,9 @@ void checkValueGswcSpecVolDerivs() {
       for (int ICt = 0; ICt < NCtTest; ++ICt) {
          for (int IP = 0; IP < NPTest; ++IP) {
 
-            const Real SaVal = SaTest[ISa];
-            const Real CtVal = CtTest[ICt];
-            const Real PDb   = PTest[IP];
+            const ConstReal SaVal = SaTest[ISa];
+            const ConstReal CtVal = CtTest[ICt];
+            const ConstReal PDb   = PTest[IP];
 
             Real SpecVol, SpecVolDCt, SpecVolDSa, SpecVolDP;
             TestEos.calcSpecVolAndDerivsAtPoint(CtVal, SaVal, PDb * Db2Pa,
@@ -1457,9 +1457,9 @@ void checkValueGswcAlphaBeta() {
       for (int ICt = 0; ICt < NCtTest; ++ICt) {
          for (int IP = 0; IP < NPTest; ++IP) {
 
-            const Real SaVal = SaTest[ISa];
-            const Real CtVal = CtTest[ICt];
-            const Real PDb   = PTest[IP];
+            const ConstReal SaVal = SaTest[ISa];
+            const ConstReal CtVal = CtTest[ICt];
+            const ConstReal PDb   = PTest[IP];
 
             Real SpecVol, SpecVolDCt, SpecVolDSa, SpecVolDP;
             TestEos.calcSpecVolAndDerivsAtPoint(CtVal, SaVal, PDb * Db2Pa,

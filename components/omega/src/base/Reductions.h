@@ -584,6 +584,18 @@ globalSum(const Kokkos::View<T, ML, MS> Array, ///< [in] array to be summed
 }
 
 #if defined(USE_CODIPACK) && defined(USE_MEDIPACK)
+/// CoDiPack Real scalar interface: plain (not reproducible) MeDiPack sum that
+/// carries derivatives, like the Real array version below.
+inline Real globalSum(const Real &Val, ///< [in] local scalar value to be summed
+                      const MPI_Comm Comm ///< [in] MPI communicator
+) {
+   Real LocalSum  = Val;
+   Real GlobalSum = 0.0;
+   AMPI_Allreduce(&LocalSum, &GlobalSum, 1, mpiTypes->MPI_TYPE, AMPI_SUM,
+                  Comm);
+   return GlobalSum;
+}
+
 /// CoDiPack Real interface. The local sum is accumulated in the active type
 /// so derivatives flow through it; the MPI sum goes through MeDiPack.
 /// NOTE: unlike the R8 version this is a plain sum, not the reproducible
@@ -2639,6 +2651,76 @@ globalMaskedMax(const Kokkos::View<T1, ML1, MS1> Arr1, ///< [in] 1st array
 
    return GlobalMax;
 }
+
+#ifdef USE_CODIPACK
+//------------------------------------------------------------------------------
+// CoDiPack Real interfaces for min/max reductions. Min/max of diagnostics is
+// computed on a passive copy and returned without derivative (AD-PASSIVE).
+
+/// Rebind a Kokkos data type (e.g. Real***) to its passive equivalent.
+template <class T> struct PassiveDataType {
+   using type = T;
+};
+template <> struct PassiveDataType<Real> {
+   using type = PassiveReal;
+};
+template <class T> struct PassiveDataType<T *> {
+   using type = typename PassiveDataType<T>::type *;
+};
+
+/// Passive copy of a Real View with the same layout and memory space
+template <typename T, typename ML, typename MS>
+auto passiveCopy(const Kokkos::View<T, ML, MS> &A) {
+   using DataT = typename PassiveDataType<
+       typename Kokkos::View<T, ML, MS>::non_const_data_type>::type;
+   Kokkos::View<DataT, ML, MS> P(
+       Kokkos::view_alloc(Kokkos::WithoutInitializing, "PassiveCopy"),
+       A.layout());
+   const size_t N = A.span();
+   Kokkos::parallel_for(
+       Kokkos::RangePolicy<typename MS::execution_space>(0, N),
+       KOKKOS_LAMBDA(const size_t I) { P.data()[I] = passive(A.data()[I]); });
+   Kokkos::fence();
+   return P;
+}
+
+#define OMEGA_REAL_VIEW_ENABLE(T, ML, MS)                                     \
+   std::enable_if_t<                                                          \
+       std::is_same_v<Real, typename Kokkos::View<T, ML, MS>::value_type>, Real>
+
+template <typename T, typename ML, typename MS>
+OMEGA_REAL_VIEW_ENABLE(T, ML, MS)
+globalMinVal(const Kokkos::View<T, ML, MS> Array, const MPI_Comm Comm,
+             const std::vector<I4> *IndxRange = nullptr) {
+   return Real(globalMinVal(passiveCopy(Array), Comm, IndxRange));
+}
+
+template <typename T, typename ML, typename MS>
+OMEGA_REAL_VIEW_ENABLE(T, ML, MS)
+globalMaxVal(const Kokkos::View<T, ML, MS> Array, const MPI_Comm Comm,
+             const std::vector<I4> *IndxRange = nullptr) {
+   return Real(globalMaxVal(passiveCopy(Array), Comm, IndxRange));
+}
+
+template <typename T1, typename ML1, typename MS1, typename T2, typename ML2,
+          typename MS2>
+OMEGA_REAL_VIEW_ENABLE(T1, ML1, MS1)
+globalMaskedMin(const Kokkos::View<T1, ML1, MS1> Arr1,
+                const Kokkos::View<T2, ML2, MS2> Arr2, const MPI_Comm Comm,
+                const std::vector<I4> *IndxRange = nullptr) {
+   return Real(globalMaskedMin(passiveCopy(Arr1), Arr2, Comm, IndxRange));
+}
+
+template <typename T1, typename ML1, typename MS1, typename T2, typename ML2,
+          typename MS2>
+OMEGA_REAL_VIEW_ENABLE(T1, ML1, MS1)
+globalMaskedMax(const Kokkos::View<T1, ML1, MS1> Arr1,
+                const Kokkos::View<T2, ML2, MS2> Arr2, const MPI_Comm Comm,
+                const std::vector<I4> *IndxRange = nullptr) {
+   return Real(globalMaskedMax(passiveCopy(Arr1), Arr2, Comm, IndxRange));
+}
+#undef OMEGA_REAL_VIEW_ENABLE
+#endif // USE_CODIPACK
 
 //------------------------------------------------------------------------------
 } // end namespace OMEGA

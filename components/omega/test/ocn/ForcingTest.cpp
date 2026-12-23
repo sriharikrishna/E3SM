@@ -262,10 +262,15 @@ int testForcingComputeAll() {
        Kokkos::Max<Real>(MaxErrCos));
 
    Real GlobalMaxErrCos = 0._Real;
+   // Reduce the passive values (under CoDiPack Real is not an MPI type)
    MPI_Datatype MpiReal =
-       sizeof(Real) == sizeof(double) ? MPI_DOUBLE : MPI_FLOAT;
-   MPI_Allreduce(&MaxErrCos, &GlobalMaxErrCos, 1, MpiReal, MPI_MAX,
-                 MachEnv::getDefault()->getComm());
+       sizeof(PassiveReal) == sizeof(double) ? MPI_DOUBLE : MPI_FLOAT;
+   {
+      PassiveReal LocErr = passive(MaxErrCos), GlobErr = 0;
+      MPI_Allreduce(&LocErr, &GlobErr, 1, MpiReal, MPI_MAX,
+                    MachEnv::getDefault()->getComm());
+      GlobalMaxErrCos = GlobErr;
+   }
 
    // Second pass: pure meridional stress should project to sin(AngleEdge).
    deepCopy(ZonalStressCell, 0._Real);
@@ -287,8 +292,12 @@ int testForcingComputeAll() {
        Kokkos::Max<Real>(MaxErrSin));
 
    Real GlobalMaxErrSin = 0._Real;
-   MPI_Allreduce(&MaxErrSin, &GlobalMaxErrSin, 1, MpiReal, MPI_MAX,
-                 MachEnv::getDefault()->getComm());
+   {
+      PassiveReal LocErr = passive(MaxErrSin), GlobErr = 0;
+      MPI_Allreduce(&LocErr, &GlobErr, 1, MpiReal, MPI_MAX,
+                    MachEnv::getDefault()->getComm());
+      GlobalMaxErrSin = GlobErr;
+   }
 
    const Real Tol       = 1e-11;
    const Real GlobalErr = Kokkos::max(GlobalMaxErrCos, GlobalMaxErrSin);
@@ -352,7 +361,7 @@ int forcingTest() {
    // Execute Forcing checks in order: init/config, compute projection,
    // direct vars analytic check, then API lifecycle smoke test.
    int Err         = 0;
-   const Real RTol = sizeof(Real) == 4 ? 1e-2 : 2e-4;
+   const Real RTol = sizeof(PassiveReal) == 4 ? 1e-2 : 2e-4;
 
    Err += initForcingTest(DefaultMeshFile);
    Err += testForcingInitAndConfig();

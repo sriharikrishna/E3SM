@@ -67,7 +67,12 @@ int main(int argc, char *argv[]) {
 #endif
 
       SizeTmp = sizeof(1._Real);
+#ifdef USE_CODIPACK
+      // Under CoDiPack the _Real literal is a passive constant (ConstReal)
+      if (SizeTmp != sizeof(PassiveReal))
+#else
       if (SizeTmp != sizeof(Real))
+#endif
          ABORT_ERROR("DataTypesTest: Size of Real literal: FAIL");
 
       // Test creation of device arrays and copying to/from host

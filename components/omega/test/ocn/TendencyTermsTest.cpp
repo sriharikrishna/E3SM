@@ -1404,7 +1404,7 @@ int testFCTTracerHorzAdvOnCell(int NVertLayers, int NTracers, Real RTol) {
       const auto HProv    = TrHorzAdvOnC.GetHProv();
       const auto HNewInv  = TrHorzAdvOnC.GetHNewInv();
 
-      const Real ATol = sizeof(Real) == 4 ? 1e-4 : 1e-10;
+      const Real ATol = sizeof(PassiveReal) == 4 ? 1e-4 : 1e-10;
       Err += computeErrors(FCTErrors, HProv, HProvExact, Mesh, OnCell);
       Err += checkErrors("TendencyTermsTest", "FCTHProv", FCTErrors,
                          Setup.ExpectedFCTHProv, RTol, ATol);
@@ -1539,7 +1539,7 @@ int testFCTTracerHorzAdvOnCell(int NVertLayers, int NTracers, Real RTol) {
              FluxSubView(IEdge, K) = 0;
           });
 
-      const Real ATol          = sizeof(Real) == 4 ? 1e-8 : 1e-10;
+      const Real ATol          = sizeof(PassiveReal) == 4 ? 1e-8 : 1e-10;
       Array2DReal HighOrderFlx = TrHorzAdvOnC.GetHighOrderFlx();
       Err += computeErrors(FCTErrors, HighOrderFlx, FluxSubView, Mesh, OnEdge);
       Err += checkErrors("TendencyTermsTest", "FCTHighAndLowOrderFlux_High",
@@ -1672,7 +1672,7 @@ int testFCTTracerHorzAdvOnCell(int NVertLayers, int NTracers, Real RTol) {
       deepCopy(TracerSubView,
                Kokkos::subview(TendNoFCT, L, Kokkos::ALL, Kokkos::ALL));
 
-      const Real ATol = sizeof(Real) == 4 ? 1e-6 : 1e-10;
+      const Real ATol = sizeof(PassiveReal) == 4 ? 1e-6 : 1e-10;
       Err += computeErrors(FCTErrors, Tend, TracerSubView, Mesh, OnCell);
       Err += checkErrors("TendencyTermsTest",
                          "FCTAccumulateHighOrderFlux_" + std::to_string(L),
@@ -2263,7 +2263,6 @@ int main(int argc, char *argv[]) {
 
    Pacer::finalize();
    Kokkos::finalize();
-   AMPI_Finalize();
    delete mpiTypes;
    AMPI_Finalize();
 

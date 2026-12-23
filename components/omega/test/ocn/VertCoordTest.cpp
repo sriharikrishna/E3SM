@@ -120,19 +120,19 @@ int main(int argc, char *argv[]) {
       // the result. Hence a relative tolerance with an absolute floor. Both
       // stay far below the smallest separation any of these checks has to
       // resolve, which is the 0.5 between a layer midpoint and its interface.
-      const Real RTol = sizeof(Real) == 4 ? 1.0e-4_Real : 0.0_Real;
-      const Real ATol = sizeof(Real) == 4 ? 1.0e-2_Real : 1.0e-10_Real;
+      const Real RTol = sizeof(PassiveReal) == 4 ? 1.0e-4_Real : 0.0_Real;
+      const Real ATol = sizeof(PassiveReal) == 4 ? 1.0e-2_Real : 1.0e-10_Real;
 
       // Rest bottom depth successful read
       R8 MaxBathy = -1e10;
       R8 MinBathy = 1e10;
 
       for (int ICell = 0; ICell < NCellsOwned; ++ICell) {
-         if (DefVertCoord->BottomGeomDepthH(ICell) < MinBathy) {
-            MinBathy = DefVertCoord->BottomGeomDepthH(ICell);
+         if (passive(DefVertCoord->BottomGeomDepthH(ICell)) < MinBathy) {
+            MinBathy = passive(DefVertCoord->BottomGeomDepthH(ICell));
          }
-         if (DefVertCoord->BottomGeomDepthH(ICell) > MaxBathy) {
-            MaxBathy = DefVertCoord->BottomGeomDepthH(ICell);
+         if (passive(DefVertCoord->BottomGeomDepthH(ICell)) > MaxBathy) {
+            MaxBathy = passive(DefVertCoord->BottomGeomDepthH(ICell));
          }
       }
 

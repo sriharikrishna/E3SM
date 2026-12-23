@@ -777,7 +777,7 @@ int auxVarsTest(const std::string &mesh = DefaultMeshFile) {
    Array2DReal NormalVelEdge("NormalVelEdge", Mesh->NEdgesSize, NVertLayers);
    Err += initState(PseudoThickCell, NormalVelEdge, Mesh);
 
-   const Real RTol = sizeof(Real) == 4 ? 1e-2 : 2e-4;
+   const Real RTol = sizeof(PassiveReal) == 4 ? 1e-2 : 2e-4;
 
    Err += testKineticAuxVars(PseudoThickCell, NormalVelEdge, RTol);
 

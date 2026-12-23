@@ -246,8 +246,8 @@ struct HostWeights {
 
    // Mass of one layer of one entity
    Real cellLayer(I4 ICell, I4 K) const {
-      return cellActive(ICell, K) ? Mesh->AreaCellH(ICell) * ThickH(ICell, K)
-                                  : 0;
+      return cellActive(ICell, K) ? Real(Mesh->AreaCellH(ICell) * ThickH(ICell, K))
+                                  : Real(0);
    }
    Real edgeLayer(I4 IEdge, I4 K) const {
       if (VCoord->EdgeMaskH(IEdge, K) <= 0)
@@ -285,8 +285,8 @@ struct HostWeights {
    }
    Real edgeArea(I4 IEdge) const {
       return (VCoord->EdgeMaskH(IEdge, 0) > 0)
-                 ? Mesh->DcEdgeH(IEdge) * Mesh->DvEdgeH(IEdge)
-                 : 0;
+                 ? Real(Mesh->DcEdgeH(IEdge) * Mesh->DvEdgeH(IEdge))
+                 : Real(0);
    }
 };
 
@@ -313,7 +313,7 @@ void expectedStats(const WeightedVisitor &Visit, MPI_Comm Comm, Real &Mean,
       if (Wt > 0)
          SumWDev += Wt * (X - Mean) * (X - Mean);
    });
-   StdDev = std::sqrt(globalSum(SumWDev, Comm) / W);
+   StdDev = Kokkos::sqrt(Real(globalSum(SumWDev, Comm) / W));
 }
 
 //------------------------------------------------------------------------------
@@ -401,13 +401,13 @@ void testSpatialMaxOpType(const std::string &TypeName, const MachEnv *Env,
 
    if constexpr (Rank == 1) {
       Helper::createField(FieldName, Dims, [CellIDH](I4 i) -> ScalarT {
-         return static_cast<ScalarT>(CellIDH(i) - 1); // Convert to 0-based
+         return castTo<ScalarT>(CellIDH(i) - 1); // Convert to 0-based
       });
    } else if constexpr (Rank == 2) {
       Helper::createField(FieldName, Dims,
                           [CellIDH, VCoord](I4 i, I4 j) -> ScalarT {
                              // Unique value: cellID * NVertLayers + layerIndex
-                             return static_cast<ScalarT>(
+                             return castTo<ScalarT>(
                                  (CellIDH(i) - 1) * VCoord->NVertLayers + j);
                           });
    } else if constexpr (Rank == 3) {
@@ -416,7 +416,7 @@ void testSpatialMaxOpType(const std::string &TypeName, const MachEnv *Env,
           [CellIDH, VCoord, Mesh](I4 i, I4 j, I4 k) -> ScalarT {
              // Unique value: tracerIdx * (NCellsGlobal * NVertLayers) + cellID
              // * NVertLayers + layerIdx
-             return static_cast<ScalarT>(
+             return castTo<ScalarT>(
                  i * (Mesh->NCellsGlobal * VCoord->NVertLayers) +
                  (CellIDH(j) - 1) * VCoord->NVertLayers + k);
           });
@@ -430,17 +430,17 @@ void testSpatialMaxOpType(const std::string &TypeName, const MachEnv *Env,
 
    if constexpr (Rank == 1) {
       // 1D: max is just the highest cell ID (0-based)
-      ExpectedMax = static_cast<ScalarT>(Mesh->NCellsGlobal - 1);
+      ExpectedMax = castTo<ScalarT>(Mesh->NCellsGlobal - 1);
    } else if constexpr (Rank == 2) {
       // 2D: max = (NCellsGlobal - 1) * NVertLayers + (NVertLayers - 1)
       ExpectedMax =
-          static_cast<ScalarT>((Mesh->NCellsGlobal - 1) * VCoord->NVertLayers +
+          castTo<ScalarT>((Mesh->NCellsGlobal - 1) * VCoord->NVertLayers +
                                (VCoord->NVertLayers - 1));
    } else if constexpr (Rank == 3) {
       // 3D: max = (NTracers - 1) * (NCellsGlobal * NVertLayers) +
       //           (NCellsGlobal - 1) * NVertLayers + (NVertLayers - 1)
       I4 NTracers = Tracers::getNumTracers();
-      ExpectedMax = static_cast<ScalarT>(
+      ExpectedMax = castTo<ScalarT>(
           (NTracers - 1) * (Mesh->NCellsGlobal * VCoord->NVertLayers) +
           (Mesh->NCellsGlobal - 1) * VCoord->NVertLayers +
           (VCoord->NVertLayers - 1));
@@ -497,14 +497,14 @@ void testSpatialMinOpType(const std::string &TypeName, const MachEnv *Env,
 
    if constexpr (Rank == 1) {
       Helper::createField(FieldName, Dims, [CellIDH](I4 i) -> ScalarT {
-         return static_cast<ScalarT>(CellIDH(i) - 1 +
+         return castTo<ScalarT>(CellIDH(i) - 1 +
                                      100); // Convert to 0-based, offset by 100
       });
    } else if constexpr (Rank == 2) {
       Helper::createField(
           FieldName, Dims, [CellIDH, VCoord](I4 i, I4 j) -> ScalarT {
              // Unique value: cellID * NVertLayers + layerIndex + offset
-             return static_cast<ScalarT>(
+             return castTo<ScalarT>(
                  (CellIDH(i) - 1) * VCoord->NVertLayers + j + 100);
           });
    } else if constexpr (Rank == 3) {
@@ -513,7 +513,7 @@ void testSpatialMinOpType(const std::string &TypeName, const MachEnv *Env,
           [CellIDH, VCoord, Mesh](I4 i, I4 j, I4 k) -> ScalarT {
              // Unique value: tracerIdx * (NCellsGlobal * NVertLayers) + cellID
              // * NVertLayers + layerIdx + offset
-             return static_cast<ScalarT>(
+             return castTo<ScalarT>(
                  i * (Mesh->NCellsGlobal * VCoord->NVertLayers) +
                  (CellIDH(j) - 1) * VCoord->NVertLayers + k + 100);
           });
@@ -523,7 +523,7 @@ void testSpatialMinOpType(const std::string &TypeName, const MachEnv *Env,
    // ranks via MPI_Allreduce, so the expected minimum is based on global mesh
    // properties. The minimum value is always at i=0, j=0 (cell with global ID
    // 0), k=0, plus offset 100.
-   ScalarT ExpectedMin = static_cast<ScalarT>(100);
+   ScalarT ExpectedMin = castTo<ScalarT>(100);
 
    // Create and compute operator
    auto MinOp =
@@ -572,8 +572,8 @@ void testSpatialMeanOpType(const std::string &TypeName, const MachEnv *Env,
 
    // Create test field with alternating values to properly test mean
    // calculation
-   ScalarT Value1 = static_cast<ScalarT>(10);
-   ScalarT Value2 = static_cast<ScalarT>(20);
+   ScalarT Value1 = castTo<ScalarT>(10);
+   ScalarT Value2 = castTo<ScalarT>(20);
 
    if constexpr (Rank == 1) {
       Helper::createField(FieldName, Dims, [Value1, Value2](I4 i) -> ScalarT {
@@ -655,8 +655,8 @@ void testSpatialStdDevOpType(const std::string &TypeName, const MachEnv *Env,
 
    // Create test field with alternating values to properly test std dev
    // calculation
-   ScalarT Value1 = static_cast<ScalarT>(10);
-   ScalarT Value2 = static_cast<ScalarT>(20);
+   ScalarT Value1 = castTo<ScalarT>(10);
+   ScalarT Value2 = castTo<ScalarT>(20);
 
    if constexpr (Rank == 1) {
       Helper::createField(FieldName, Dims, [Value1, Value2](I4 i) -> ScalarT {
@@ -744,7 +744,7 @@ void testTimeMeanOpType(const std::string &TypeName, const MachEnv *Env,
    std::string FieldName = "TestFieldTimeMean_" + TypeName;
 
    // Create test field with initial value
-   ScalarT BaseValue = static_cast<ScalarT>(5);
+   ScalarT BaseValue = castTo<ScalarT>(5);
 
    if constexpr (Rank == 1) {
       Helper::createField(FieldName, Dims,
@@ -795,7 +795,7 @@ void testTimeMeanOpType(const std::string &TypeName, const MachEnv *Env,
    for (int step = 0; step < NumSteps; ++step) {
       // Update field values to simulate time evolution
       // Value at each step = BaseValue + step (e.g., 5, 6, 7, 8, 9)
-      ScalarT CurrentValue = static_cast<ScalarT>(static_cast<Real>(BaseValue) +
+      ScalarT CurrentValue = castTo<ScalarT>(static_cast<Real>(BaseValue) +
                                                   static_cast<Real>(step));
       ValuesAtEachStep.push_back(CurrentValue);
 
@@ -973,7 +973,7 @@ void testTimeMeanOpInterfaceField(const MachEnv *Env, const HorzMesh *Mesh,
       auto TestDataHost       = createHostMirrorCopy(TestData);
       for (I4 ICell = 0; ICell < Dims[0]; ++ICell) {
          for (I4 K = 0; K < Dims[1]; ++K) {
-            TestDataHost(ICell, K) = CurrentValue;
+            TestDataHost(ICell, K) = passive(CurrentValue);
          }
       }
       deepCopy(TestData, TestDataHost);
@@ -1433,7 +1433,7 @@ void testScalarMultiplyOpType(const std::string &TypeName, const MachEnv *Env,
    std::string FieldName = "TestFieldScalarMult_" + TypeName;
 
    // Create test field with known values
-   ScalarT BaseValue = static_cast<ScalarT>(10);
+   ScalarT BaseValue = castTo<ScalarT>(10);
    if constexpr (Rank == 1) {
       Helper::createField(FieldName, Dims,
                           [BaseValue](I4 i) -> ScalarT { return BaseValue; });
@@ -1450,7 +1450,7 @@ void testScalarMultiplyOpType(const std::string &TypeName, const MachEnv *Env,
    std::string ScalarStr = "2.5";
    Real Scalar           = 2.5;
    ScalarT ExpectedValue =
-       static_cast<ScalarT>(static_cast<Real>(BaseValue) * Scalar);
+       castTo<ScalarT>(static_cast<Real>(BaseValue) * Scalar);
    // Create and compute operator
    Config OpConfig;
    OpConfig.add("Scalar", Scalar);
@@ -1564,8 +1564,8 @@ void testBinaryMultiplyOpSameRank(const std::string &TypeName,
    std::string Field2Name = "TestField2BinaryMult_" + TypeName;
 
    // Create two test fields with known values
-   ScalarT Value1 = static_cast<ScalarT>(3);
-   ScalarT Value2 = static_cast<ScalarT>(4);
+   ScalarT Value1 = castTo<ScalarT>(3);
+   ScalarT Value2 = castTo<ScalarT>(4);
 
    if constexpr (Rank == 1) {
       Helper::createField(Field1Name, Dims,
@@ -1586,7 +1586,7 @@ void testBinaryMultiplyOpSameRank(const std::string &TypeName,
           [Value2](I4 i, I4 j, I4 k) -> ScalarT { return Value2; });
    }
 
-   ScalarT ExpectedValue = static_cast<ScalarT>(static_cast<Real>(Value1) *
+   ScalarT ExpectedValue = castTo<ScalarT>(static_cast<Real>(Value1) *
                                                 static_cast<Real>(Value2));
 
    // Create and compute operator
@@ -1683,17 +1683,17 @@ void testBinaryMultiplyOpVerticalExpansion(const std::string &TypeName,
    std::string Field1DName = "TestField1DVertExp_" + TypeName;
 
    // Create 2D field with known values
-   ScalarT Value2D = static_cast<ScalarT>(5);
+   ScalarT Value2D = castTo<ScalarT>(5);
    Helper2D::createField(Field2DName, Dims2D,
                          [Value2D](I4 i, I4 j) -> ScalarT { return Value2D; });
 
    // Create 1D field (horizontal only)
-   ScalarT Value1D = static_cast<ScalarT>(2);
+   ScalarT Value1D = castTo<ScalarT>(2);
    using Helper1D  = TestHelper<Array1DR8>; // Use same scalar type base
    Helper1D::createField(Field1DName, Dims1D,
                          [Value1D](I4 i) -> ScalarT { return Value1D; });
 
-   ScalarT ExpectedValue = static_cast<ScalarT>(static_cast<Real>(Value2D) *
+   ScalarT ExpectedValue = castTo<ScalarT>(static_cast<Real>(Value2D) *
                                                 static_cast<Real>(Value1D));
 
    // Create and compute operator (2D x 1D = 2D with vertical expansion)
@@ -1789,12 +1789,12 @@ void testPrefixSumOpType(const std::string &TypeName, const MachEnv *Env,
       std::string FwdName = "TestFieldPrefixSum1D_Fwd_" + TypeName;
       auto FwdField =
           Field::create(FwdName, "Test 1D field for PrefixSum forward", "units",
-                        "", static_cast<ScalarT>(-1000),
-                        static_cast<ScalarT>(1000), 1, {"NVertLayers"});
+                        "", castTo<ScalarT>(-1000),
+                        castTo<ScalarT>(1000), 1, {"NVertLayers"});
       ArrayType FwdData(FwdName + "_data", NVertLayers);
       auto FwdHost = Kokkos::create_mirror_view(FwdData);
       for (I4 k = 0; k < NVertLayers; ++k) {
-         FwdHost(k) = static_cast<ScalarT>(k + 1); // 1, 2, 3, ...
+         FwdHost(k) = castTo<ScalarT>(k + 1); // 1, 2, 3, ...
       }
       deepCopy(FwdData, FwdHost);
       FwdField->template attachData<ArrayType>(FwdData, false);
@@ -1829,12 +1829,12 @@ void testPrefixSumOpType(const std::string &TypeName, const MachEnv *Env,
       std::string RevName = "TestFieldPrefixSum1D_Rev_" + TypeName;
       auto RevField =
           Field::create(RevName, "Test 1D field for PrefixSum reverse", "units",
-                        "", static_cast<ScalarT>(-1000),
-                        static_cast<ScalarT>(1000), 1, {"NVertLayers"});
+                        "", castTo<ScalarT>(-1000),
+                        castTo<ScalarT>(1000), 1, {"NVertLayers"});
       ArrayType RevData(RevName + "_data", NVertLayers);
       auto RevHost = Kokkos::create_mirror_view(RevData);
       for (I4 k = 0; k < NVertLayers; ++k) {
-         RevHost(k) = static_cast<ScalarT>(k + 1); // 1, 2, 3, ...
+         RevHost(k) = castTo<ScalarT>(k + 1); // 1, 2, 3, ...
       }
       deepCopy(RevData, RevHost);
       RevField->template attachData<ArrayType>(RevData, false);
@@ -1880,14 +1880,14 @@ void testPrefixSumOpType(const std::string &TypeName, const MachEnv *Env,
       // Create field with bins × vertical levels
       auto TestField =
           Field::create(FieldName, "Test field for PrefixSum", "units", "",
-                        static_cast<ScalarT>(-1000), static_cast<ScalarT>(1000),
+                        castTo<ScalarT>(-1000), castTo<ScalarT>(1000),
                         2, {"TestBins", "NVertLayers"});
       // Allocate and initialize data: value = (bin_idx + 1) * (level + 1)
       ArrayType TestData(FieldName + "_data", NBins, NVertLayers);
       auto TestHost = Kokkos::create_mirror_view(TestData);
       for (I4 i = 0; i < NBins; ++i) {
          for (I4 j = 0; j < NVertLayers; ++j) {
-            TestHost(i, j) = static_cast<ScalarT>((i + 1) * (j + 1));
+            TestHost(i, j) = castTo<ScalarT>((i + 1) * (j + 1));
          }
       }
       deepCopy(TestData, TestHost);
@@ -1987,8 +1987,8 @@ void testPrefixSumOpWithBCType(const std::string &TypeName, const MachEnv *Env,
    // Create BC field (1D: NVertLayers)
    // BC values represent boundary transport at southern edge (for regional MOC)
    auto BCField = Field::create(BCFieldName, "Test BC for PrefixSum", "m3/s",
-                                "", static_cast<ScalarT>(-1e30),
-                                static_cast<ScalarT>(1e30), 1, {"NVertLayers"});
+                                "", castTo<ScalarT>(-1e30),
+                                castTo<ScalarT>(1e30), 1, {"NVertLayers"});
 
    Array1DReal BCData(BCFieldName + "_data", NVertLayers);
    BCField->template attachData<Array1DReal>(BCData, false);
@@ -2002,7 +2002,7 @@ void testPrefixSumOpWithBCType(const std::string &TypeName, const MachEnv *Env,
    // Create input field (2D: NBins × NVertLayers)
    auto InputField = Field::create(
        InputFieldName, "Test field for PrefixSum with BC", "m3/s", "",
-       static_cast<ScalarT>(-1e30), static_cast<ScalarT>(1e30), 2,
+       castTo<ScalarT>(-1e30), castTo<ScalarT>(1e30), 2,
        {"TestBins", "NVertLayers"});
 
    ArrayType InputData(InputFieldName + "_data", NBins, NVertLayers);
@@ -2010,7 +2010,7 @@ void testPrefixSumOpWithBCType(const std::string &TypeName, const MachEnv *Env,
    for (I4 i = 0; i < NBins; ++i) {
       for (I4 k = 0; k < NVertLayers; ++k) {
          InputHost(i, k) =
-             static_cast<ScalarT>((i + 1) * (k + 1)); // 1,2,3... at bin 0,
+             castTo<ScalarT>((i + 1) * (k + 1)); // 1,2,3... at bin 0,
                                                       // 2,4,6... at bin 1, etc.
       }
    }
@@ -2105,7 +2105,7 @@ void testCoordinateBinningOp(const MachEnv *Env, const HorzMesh *Mesh,
    for (I4 i = 0; i < Mesh->NCellsOwned; ++i) {
       Real Fraction = static_cast<Real>(CellIDH(i) - 1) /
                       static_cast<Real>(Mesh->NCellsGlobal - 1);
-      TestDataHost(i) = -90.0 + Fraction * 180.0; // -90 to +90
+      TestDataHost(i) = passive(-90.0 + Fraction * 180.0); // -90 to +90
    }
    deepCopy(TestData, TestDataHost);
 
@@ -2140,7 +2140,7 @@ void testCoordinateBinningOp(const MachEnv *Env, const HorzMesh *Mesh,
       Real AdjMaxBin = RawMax + Margin;
       Real BinWidth  = (AdjMaxBin - AdjMinBin) / static_cast<Real>(NumBins);
 
-      I4 ExpectedBin = static_cast<I4>((Coord - AdjMinBin) / BinWidth);
+      I4 ExpectedBin = castTo<I4>((Coord - AdjMinBin) / BinWidth);
 
       // Clamp to valid range [0, NumBins-1] as the operator does
       if (ExpectedBin < 0) {
@@ -2311,15 +2311,15 @@ void testPseudoToGeometricOpType(const std::string &TypeName,
    // Create pseudo-coordinate test field with known values
    if constexpr (Rank == 1) {
       Helper::createField(FieldName, Dims, [](I4 i) -> ScalarT {
-         return static_cast<ScalarT>(i + 1); // Simple linear values
+         return castTo<ScalarT>(i + 1); // Simple linear values
       });
    } else if constexpr (Rank == 2) {
       Helper::createField(FieldName, Dims, [](I4 i, I4 k) -> ScalarT {
-         return static_cast<ScalarT>((i + 1) * (k + 1)); // Product of indices
+         return castTo<ScalarT>((i + 1) * (k + 1)); // Product of indices
       });
    } else if constexpr (Rank == 3) {
       Helper::createField(FieldName, Dims, [](I4 i, I4 j, I4 k) -> ScalarT {
-         return static_cast<ScalarT>((i + 1) * (j + 1) * (k + 1));
+         return castTo<ScalarT>((i + 1) * (j + 1) * (k + 1));
       });
    }
 
@@ -2353,7 +2353,7 @@ void testPseudoToGeometricOpType(const std::string &TypeName,
          Real PseudoVal  = static_cast<Real>(InputHost(i));
          Real SpecVolVal = SpecVolHost(i, 0);
          ScalarT Expected =
-             static_cast<ScalarT>(RhoSw * SpecVolVal * PseudoVal);
+             castTo<ScalarT>(RhoSw * SpecVolVal * PseudoVal);
          ScalarT Computed = ResultHost(i);
 
          if (std::abs(static_cast<Real>(Computed) -
@@ -2376,7 +2376,7 @@ void testPseudoToGeometricOpType(const std::string &TypeName,
             Real PseudoVal  = static_cast<Real>(InputHost(i, k));
             Real SpecVolVal = SpecVolHost(i, k);
             ScalarT Expected =
-                static_cast<ScalarT>(RhoSw * SpecVolVal * PseudoVal);
+                castTo<ScalarT>(RhoSw * SpecVolVal * PseudoVal);
             ScalarT Computed = ResultHost(i, k);
 
             if (std::abs(static_cast<Real>(Computed) -
@@ -2404,7 +2404,7 @@ void testPseudoToGeometricOpType(const std::string &TypeName,
                Real PseudoVal  = static_cast<Real>(InputHost(i, j, k));
                Real SpecVolVal = SpecVolHost(j, k);
                ScalarT Expected =
-                   static_cast<ScalarT>(RhoSw * SpecVolVal * PseudoVal);
+                   castTo<ScalarT>(RhoSw * SpecVolVal * PseudoVal);
                ScalarT Computed = ResultHost(i, j, k);
 
                if (std::abs(static_cast<Real>(Computed) -
@@ -2473,7 +2473,7 @@ void testExtractRegionOpType(const std::string &TypeName, const MachEnv *Env,
    // Create input field with known values
    Helper::createField(InputFieldName, Dims, [](auto... indices) {
       // Sum of indices + 1 to ensure non-zero values
-      return static_cast<ScalarT>((indices + ...) + 1);
+      return castTo<ScalarT>((indices + ...) + 1);
    });
 
    // Create mask field (1D horizontal, I4)
@@ -2731,7 +2731,7 @@ void testHorzMeanOp(const MachEnv *Env, const HorzMesh *Mesh,
       Real GlobalNum = globalSum(LocalNum, Env->getComm());
       Real GlobalDen = globalSum(LocalDen, Env->getComm());
 
-      Real Expected = (GlobalDen != 0.0) ? (GlobalNum / GlobalDen) : 0.0;
+      Real Expected = (GlobalDen != 0.0) ? Real(GlobalNum / GlobalDen) : Real(0.0);
       Real Computed = ResultHost(k);
       Real Err      = std::abs(Computed - Expected);
       if (Err > Tol * (1.0 + std::abs(Expected))) {
@@ -2806,7 +2806,7 @@ void testHorzMeanOp(const MachEnv *Env, const HorzMesh *Mesh,
       Real GlobalNum = globalSum(LocalNum, Env->getComm());
       Real GlobalDen = globalSum(LocalDen, Env->getComm());
 
-      Real Expected = (GlobalDen != 0.0) ? (GlobalNum / GlobalDen) : 0.0;
+      Real Expected = (GlobalDen != 0.0) ? Real(GlobalNum / GlobalDen) : Real(0.0);
       Real Computed = ResultHost2(k);
       Real Err      = std::abs(Computed - Expected);
       if (Err > Tol * (1.0 + std::abs(Expected))) {
@@ -2871,7 +2871,7 @@ void testHorzMeanOp(const MachEnv *Env, const HorzMesh *Mesh,
       Real GlobalNum = globalSum(LocalNum, Env->getComm());
       Real GlobalDen = globalSum(LocalDen, Env->getComm());
 
-      Real Expected = (GlobalDen != 0.0) ? (GlobalNum / GlobalDen) : 0.0;
+      Real Expected = (GlobalDen != 0.0) ? Real(GlobalNum / GlobalDen) : Real(0.0);
       Real Computed = ResultHost3(k);
       Real Err      = std::abs(Computed - Expected);
       if (Err > Tol * (1.0 + std::abs(Expected))) {
@@ -2939,8 +2939,7 @@ void testTransectAccumulatorOp(const MachEnv *Env, const HorzMesh *Mesh,
    auto TransportDataHost = Kokkos::create_mirror_view(TransportData);
    for (I4 i = 0; i < NEdges; ++i) {
       for (I4 k = 0; k < NVertLayers; ++k) {
-         TransportDataHost(i, k) =
-             static_cast<Real>(k + 1); // Layer-dependent value
+         TransportDataHost(i, k) = k + 1; // Layer-dependent value
       }
    }
    deepCopy(TransportData, TransportDataHost);
@@ -3021,7 +3020,8 @@ void testTransectAccumulatorOp(const MachEnv *Env, const HorzMesh *Mesh,
       return;
    }
    auto ResultField = Field::get(OutputNames[0]);
-   auto ResultData  = ResultField->getDataArray<Array1DR8>();
+   // The operator's output type is Array1DReal (== Array1DR8 without CoDiPack)
+   auto ResultData  = ResultField->getDataArray<Array1DReal>();
    auto ResultHost  = createHostMirrorCopy(ResultData);
 
    // Verify results for all layers
@@ -3172,7 +3172,8 @@ int main(int argc, char *argv[]) {
 
    int Err = 0;
 
-   MPI_Init(&argc, &argv);
+   AMPI_Init(&argc, &argv);
+   mpiTypes = new MpiTypes();
    Kokkos::initialize();
    Pacer::initialize(MPI_COMM_WORLD);
    Pacer::setPrefix("Omega:");
@@ -3234,7 +3235,8 @@ int main(int argc, char *argv[]) {
    Pacer::finalize();
    Kokkos::finalize();
    MPI_Barrier(MPI_COMM_WORLD);
-   MPI_Finalize();
+   delete mpiTypes;
+   AMPI_Finalize();
 
    return Err;
 }
