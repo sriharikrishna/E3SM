@@ -1483,7 +1483,7 @@ void testTimeMeanOpSamplingInterval(const MachEnv *Env, const HorzMesh *Mesh,
          auto TestDataHost = createHostMirrorCopy(TestData);
          for (I4 ICell = 0; ICell < Dims[0]; ++ICell)
             for (I4 K = 0; K < Dims[1]; ++K)
-               TestDataHost(ICell, K) = StepValues[Step];
+               TestDataHost(ICell, K) = passive(StepValues[Step]);
          deepCopy(TestData, TestDataHost);
 
          ModelClock->advance();
@@ -1586,7 +1586,7 @@ Real runOneDaySampledMean(const std::string &FieldSuffix,
       auto TestDataHost = createHostMirrorCopy(TestData);
       for (I4 ICell = 0; ICell < Dims[0]; ++ICell)
          for (I4 K = 0; K < Dims[1]; ++K)
-            TestDataHost(ICell, K) = static_cast<Real>(Step);
+            TestDataHost(ICell, K) = static_cast<R8>(Step);
       deepCopy(TestData, TestDataHost);
 
       ModelClock->advance();

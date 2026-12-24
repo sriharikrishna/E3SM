@@ -629,15 +629,15 @@ void testFrazilMeltMassLimit() {
 // Compare device melt tendencies and reservoirs with GSW near freezing.
 void testFrazilMeltNearFreezing() {
    constexpr int N         = 4;
-   const Real Sa           = 35.0_Real;
-   const Real Pressure     = 1.0e6_Real;
-   const Real Thickness    = 1.0_Real;
-   const Real MassLimit    = 0.1_Real;
-   const Real Ice          = 0.01_Real;
-   const Real Liquid       = 0.03_Real;
-   const Real Salt         = 1.0_Real;
-   const Real LiquidEnergy = -200.0_Real;
-   const Real IceEnergy    = Ice * gsw_pot_enthalpy_from_pt_ice_poly(-2.0);
+   const ConstReal Sa           = 35.0_Real;
+   const ConstReal Pressure     = 1.0e6_Real;
+   const ConstReal Thickness    = 1.0_Real;
+   const ConstReal MassLimit    = 0.1_Real;
+   const ConstReal Ice          = 0.01_Real;
+   const ConstReal Liquid       = 0.03_Real;
+   const ConstReal Salt         = 1.0_Real;
+   const ConstReal LiquidEnergy = -200.0_Real;
+   const ConstReal IceEnergy    = Ice * gsw_pot_enthalpy_from_pt_ice_poly(-2.0);
    const double Pdbar      = static_cast<double>(Pressure * Pa2Db);
    const Real CtFreeze     = gsw_ct_freezing_poly(Sa, Pdbar, 0.0);
    const Real CtExact      = gsw_ct_freezing(Sa, Pdbar, 0.0);
@@ -673,15 +673,16 @@ void testFrazilMeltNearFreezing() {
           Results(I, 7) = STend;
        });
    auto ResultsHost       = createHostMirrorCopy(Results);
-   const Real IceFraction = Ice / (Thickness + Ice);
+   const ConstReal IceFraction = Ice / (Thickness + Ice);
    const double PtIce     = gsw_pt_from_pot_enthalpy_ice_poly(IceEnergy / Ice);
    const double TIce      = gsw_t_from_pt0_ice(PtIce, Pdbar);
    const double Tol =
-       std::max(1e-9, 32.0 * std::numeric_limits<Real>::epsilon());
+       std::max(1e-9, 32.0 * std::numeric_limits<PassiveReal>::epsilon());
    for (int I = 0; I < N; ++I) {
       double SaOut, CtOut, IceFractionOut;
-      gsw_melting_ice_into_seawater(Sa, TemperaturesHost(I), Pdbar, IceFraction,
-                                    TIce, &SaOut, &CtOut, &IceFractionOut);
+      gsw_melting_ice_into_seawater(Sa, passive(TemperaturesHost(I)), Pdbar,
+                                    IceFraction, TIce, &SaOut, &CtOut,
+                                    &IceFractionOut);
       if (IceFractionOut > GSW_ERROR_LIMIT)
          ABORT_ERROR("FrazilMeltNearFreezing: GSW returned invalid state {}",
                      I);
@@ -700,8 +701,8 @@ void testFrazilMeltNearFreezing() {
                                Fraction * (LiquidEnergy + IceEnergy) / Cp0Sw,
                                Fraction * Salt};
       for (int J = 0; J < 8; ++J) {
-         const double Actual    = ResultsHost(I, J);
-         const double Reference = Expected[J];
+         const double Actual    = passive(ResultsHost(I, J));
+         const double Reference = passive(Expected[J]);
          if (!std::isfinite(Actual) ||
              std::abs(Actual - Reference) >
                  Tol * std::max(1.0, std::abs(Reference))) {

@@ -68,10 +68,12 @@ SalinityConversion::SalinityConversion(const HorzMesh *Mesh) {
 void SalinityConversion::calcCoeffs(const Real LonCell, const Real LatCell,
                                     Real &Slope, Real &Offset) {
    // GSW-C takes degrees and wraps longitude itself
-   const double LonDeg    = static_cast<double>(LonCell) * Rad2Deg;
-   const double LatDeg    = std::clamp(static_cast<double>(LatCell) * Rad2Deg,
-                                       static_cast<double>(MinLatDeg),
-                                       static_cast<double>(MaxLatDeg));
+   // AD-PASSIVE: mesh coordinates passed to the double-only GSW-C library
+   const double LonDeg = static_cast<double>(passive(LonCell)) * Rad2Deg;
+   const double LatDeg =
+       std::clamp(static_cast<double>(passive(LatCell)) * Rad2Deg,
+                  static_cast<double>(MinLatDeg),
+                  static_cast<double>(MaxLatDeg));
    constexpr double PDb   = 0.0;
    const double SaRef     = static_cast<double>(SS0);
    const double SpAtZero  = gsw_sp_from_sa(0.0, PDb, LonDeg, LatDeg);

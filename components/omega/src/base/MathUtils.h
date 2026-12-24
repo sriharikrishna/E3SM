@@ -268,6 +268,12 @@ template <class T>
 inline constexpr bool IsActiveArg =
     codi::ExpressionTraits::isExpression<std::remove_cvref_t<T>>;
 
+// Tolerance for an active Real: the passive value (an active Real is not a
+// literal type, so it cannot be constexpr).
+template <>
+inline constexpr auto defaultRelativeTolerance<Real> =
+    defaultRelativeTolerance<PassiveReal>;
+
 template <class T1, class T2>
    requires(IsActiveArg<T1> || IsActiveArg<T2>)
 KOKKOS_INLINE_FUNCTION Real min(T1 A, T2 B) {
@@ -280,14 +286,68 @@ KOKKOS_INLINE_FUNCTION Real max(T1 A, T2 B) {
    return codi::max(Real(A), Real(B));
 }
 
-// Compares values only (no derivative information is involved)
-template <class T1, class T2>
-   requires(IsActiveArg<T1> || IsActiveArg<T2>)
+// pow<N> of an active Real with negative N (the generic version above
+// requires a built-in floating-point type).
+template <int N>
+   requires(N < 0)
+KOKKOS_INLINE_FUNCTION Real pow(const Real &X) {
+   return Real(1) / pow<-N>(X);
+}
+
+// pow<N> of a CoDiPack expression (e.g. pow<2>(A - B)): evaluate it to a
+// Real first. More specialized than the generic template, so preferred.
+template <int N, class R, template <class> class Op, class... Args>
+KOKKOS_INLINE_FUNCTION Real
+pow(const codi::ComputeExpression<R, Op, Args...> &X) {
+   return pow<N>(Real(X));
+}
+
+// isApprox compares values only (no derivative information is involved).
+// The tolerances may be active too; their derivatives are dropped.
+// Both arguments active (or expressions); excludes built-in floating-point
+// arguments, which the overloads below handle.
+template <class T1, class T2, class TR = PassiveReal, class TA = PassiveReal>
+   requires((IsActiveArg<T1> || IsActiveArg<T2>) &&
+            !std::floating_point<T1> && !std::floating_point<T2>)
 KOKKOS_INLINE_FUNCTION bool
-isApprox(T1 X, T2 Y,
-         PassiveReal RTol = defaultRelativeTolerance<PassiveReal>,
-         PassiveReal ATol = 0) {
-   return isApprox(passive(Real(X)), passive(Real(Y)), RTol, ATol);
+isApprox(T1 X, T2 Y, TR RTol = defaultRelativeTolerance<PassiveReal>,
+         TA ATol = 0) {
+   return isApprox(passive(Real(X)), passive(Real(Y)), passive(Real(RTol)),
+                   passive(Real(ATol)));
+}
+
+// Active Real and a passive floating-point value, in either order. With
+// tolerances of one type these are more specialized than the generic
+// template above, so preferred over it; with tolerances of different types
+// the generic template does not apply.
+template <std::floating_point T, class TT = PassiveReal>
+KOKKOS_INLINE_FUNCTION bool
+isApprox(const Real &X, T Y, TT RTol = defaultRelativeTolerance<PassiveReal>,
+         TT ATol = 0) {
+   return isApprox(passive(X), PassiveReal(Y), passive(Real(RTol)),
+                   passive(Real(ATol)));
+}
+
+template <std::floating_point T, class TT = PassiveReal>
+KOKKOS_INLINE_FUNCTION bool
+isApprox(T X, const Real &Y, TT RTol = defaultRelativeTolerance<PassiveReal>,
+         TT ATol = 0) {
+   return isApprox(PassiveReal(X), passive(Y), passive(Real(RTol)),
+                   passive(Real(ATol)));
+}
+
+template <std::floating_point T, class TR, class TA>
+   requires(!std::same_as<TR, TA>)
+KOKKOS_INLINE_FUNCTION bool isApprox(const Real &X, T Y, TR RTol, TA ATol) {
+   return isApprox(passive(X), PassiveReal(Y), passive(Real(RTol)),
+                   passive(Real(ATol)));
+}
+
+template <std::floating_point T, class TR, class TA>
+   requires(!std::same_as<TR, TA>)
+KOKKOS_INLINE_FUNCTION bool isApprox(T X, const Real &Y, TR RTol, TA ATol) {
+   return isApprox(PassiveReal(X), passive(Y), passive(Real(RTol)),
+                   passive(Real(ATol)));
 }
 #endif
 

@@ -611,7 +611,7 @@ int testTeos10Export(const I4 NSteps) {
 
    for (I4 Step = 0; Step < NSteps; ++Step) {
       const Real Frac =
-          NSteps > 1 ? static_cast<Real>(Step) / (NSteps - 1) : 0.0_Real;
+          NSteps > 1 ? Real(static_cast<Real>(Step) / (NSteps - 1)) : 0.0_Real;
 
       for (int Cell = 0; Cell < NCells; Cell++) {
          const int KSfc        = DefVertCoord->MinLayerCellH(Cell);

@@ -1225,7 +1225,7 @@ void testConfiguredValues() {
                        NonDefaultSfcBuoyDepth, RTol, ATol)) {
       ++NumErrors;
    }
-   KPPConfig.set("SurfaceBuoyancyDepth", ExpectedSfcBuoyDepth);
+   KPPConfig.set("SurfaceBuoyancyDepth", passive(ExpectedSfcBuoyDepth));
    KPPMix::init();
 
    checkResult("configured values", NumErrors);

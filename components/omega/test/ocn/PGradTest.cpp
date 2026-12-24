@@ -595,8 +595,9 @@ int testMatchedPressIntegrand() {
    // so that it means the same thing in a single-precision build, where the
    // linear result rises with the round-off floor while the quadratic one, a
    // truncation error, does not.
-   const Real ControlRatio =
-       (MaxAbsLinear > 0.0_Real) ? MaxAbsQuadratic / MaxAbsLinear : 0.0_Real;
+   const Real ControlRatio = (MaxAbsLinear > 0.0_Real)
+                                 ? Real(MaxAbsQuadratic / MaxAbsLinear)
+                                 : 0.0_Real;
    if (ControlRatio > 100.0_Real) {
       LOG_INFO("PGradTest: matched-pressure integrand control PASS: the "
                "quadratic profile is {} times the linear one ({} eps)",
@@ -1279,7 +1280,7 @@ Real runFiniteVolume(HorzMesh *Mesh, VertCoord *VCoord, OceanState *State,
        Kokkos::Max<Real>(MaxTend), Kokkos::Sum<Real>(SumSq),
        Kokkos::Sum<I4>(NActive));
 
-   RmsTend = (NActive > 0) ? std::sqrt(SumSq / NActive) : 0.0_Real;
+   RmsTend = (NActive > 0) ? Real(std::sqrt(SumSq / NActive)) : 0.0_Real;
 
    const auto &DeltaZFixedP = FVPGrad->getDeltaZFixedP();
    MaxDeltaZ                = 0.0_Real;
@@ -1526,7 +1527,7 @@ int testExactnessAndGuards(HorzMesh *Mesh,    ///< [in] Horizontal mesh
 
    const Real CurvedRelDiff =
        (CurvedKernel > 0.0_Real)
-           ? std::abs(CurvedRefMax - CurvedKernel) / CurvedKernel
+           ? Real(std::abs(CurvedRefMax - CurvedKernel) / CurvedKernel)
            : 1.0_Real;
    LOG_INFO("PGradTest: guard harness fidelity on a curved profile: reference "
             "{} m/s2 against kernel {} m/s2, relative difference {}",
@@ -1977,7 +1978,7 @@ int testCenteredIdentity(HorzMesh *Mesh,    ///< [in] Horizontal mesh
    // only a factor of 1.4 in single, which is too near the edge for a check
    // whose whole purpose is to prove the identity is not vacuous.
    const Real GuardRatio =
-       (MaxResid > 0.0_Real) ? MinGuard / MaxResid : 0.0_Real;
+       (MaxResid > 0.0_Real) ? Real(MinGuard / MaxResid) : 0.0_Real;
    if (GuardRatio > 100.0_Real) {
       LOG_INFO("PGradTest: centered identity guard PASS: dropping the "
                "pressure term misses by {} eps, {} times the residual",
@@ -2115,7 +2116,7 @@ int testPGradConfig(const HorzMesh *Mesh,   ///< [in] Horizontal mesh
    // catches a fill value, which is off by thirty orders, and it catches a
    // dispatch that quietly did nothing, without forbidding the scheme from
    // working.
-   const Real Ratio = (MaxCtr > 0.0_Real) ? MaxFV / MaxCtr : 0.0_Real;
+   const Real Ratio = (MaxCtr > 0.0_Real) ? Real(MaxFV / MaxCtr) : 0.0_Real;
 
    LOG_INFO("PGradTest: FiniteVolume dispatch: max |Tend| = {} m/s2 against "
             "Centered {} m/s2, ratio {}",

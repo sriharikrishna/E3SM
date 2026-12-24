@@ -141,7 +141,7 @@ Real runDiffManufactured(int NCells) {
    const Real TimeEnd  = 1;
    const Real TimeStep = 0.001 / (NCells / 100);
 
-   const int NSteps = Math::ceil(TimeEnd / TimeStep);
+   const int NSteps = Math::ceil(passive(TimeEnd / TimeStep));
 
    Array1DReal XVertex("XVertex", NVertices);
    Array1DReal Diffusivity("Diffusivity", NVertices);
@@ -274,7 +274,7 @@ Real runDiffusionStability(bool UseGeneralSolver, Real DiffValue) {
    const Real TimeEnd  = 100;
    const Real TimeStep = 1;
 
-   const int NSteps = Math::ceil(TimeEnd / TimeStep);
+   const int NSteps = Math::ceil(passive(TimeEnd / TimeStep));
 
    // Problem domain is [0, 1]
    const Real DX = 1.0 / NCells;

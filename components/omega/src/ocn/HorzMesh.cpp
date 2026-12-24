@@ -539,25 +539,26 @@ void HorzMesh::computeMeshScaling() {
    // Write the median cell width and the range of the scaling coefficients
    // to the log. Boundary edges have only one valid cell (the other is
    // NCellsAll) and are masked out of the mixing terms, so they are skipped.
-   Real MinDel2 = std::numeric_limits<Real>::max();
-   Real MaxDel2 = std::numeric_limits<Real>::lowest();
-   Real MinDel4 = std::numeric_limits<Real>::max();
-   Real MaxDel4 = std::numeric_limits<Real>::lowest();
+   // AD-PASSIVE: log output only
+   PassiveReal MinDel2 = std::numeric_limits<PassiveReal>::max();
+   PassiveReal MaxDel2 = std::numeric_limits<PassiveReal>::lowest();
+   PassiveReal MinDel4 = std::numeric_limits<PassiveReal>::max();
+   PassiveReal MaxDel4 = std::numeric_limits<PassiveReal>::lowest();
    for (int Edge = 0; Edge < NEdgesOwned; ++Edge) {
       if (CellsOnEdgeH(Edge, 0) == NCellsAll or
           CellsOnEdgeH(Edge, 1) == NCellsAll)
          continue;
-      MinDel2 = std::min(MinDel2, MeshScalingDel2H(Edge));
-      MaxDel2 = std::max(MaxDel2, MeshScalingDel2H(Edge));
-      MinDel4 = std::min(MinDel4, MeshScalingDel4H(Edge));
-      MaxDel4 = std::max(MaxDel4, MeshScalingDel4H(Edge));
+      MinDel2 = std::min(MinDel2, passive(MeshScalingDel2H(Edge)));
+      MaxDel2 = std::max(MaxDel2, passive(MeshScalingDel2H(Edge)));
+      MinDel4 = std::min(MinDel4, passive(MeshScalingDel4H(Edge)));
+      MaxDel4 = std::max(MaxDel4, passive(MeshScalingDel4H(Edge)));
    }
 
    MPI_Comm Comm = Halo::get(MeshName)->getComm();
-   std::vector<Real> MinVals =
-       globalMinVal(std::vector<Real>{MinDel2, MinDel4}, Comm);
-   std::vector<Real> MaxVals =
-       globalMaxVal(std::vector<Real>{MaxDel2, MaxDel4}, Comm);
+   std::vector<PassiveReal> MinVals =
+       globalMinVal(std::vector<PassiveReal>{MinDel2, MinDel4}, Comm);
+   std::vector<PassiveReal> MaxVals =
+       globalMaxVal(std::vector<PassiveReal>{MaxDel2, MaxDel4}, Comm);
 
    LOG_INFO("HorzMesh: MeshScalingEnable = {}; median cell width = {} m",
             MeshScalingEnable, MedianCellWidth);
@@ -581,9 +582,10 @@ void HorzMesh::computeMedianCellWidth() {
    MPI_Comm_rank(Comm, &MyTask);
    MPI_Comm_size(Comm, &NTasks);
 
-   std::vector<Real> LocWidths(NCellsOwned);
+   // AD-PASSIVE: geometry only, communicated as MPI_RealKind
+   std::vector<PassiveReal> LocWidths(NCellsOwned);
    for (int Cell = 0; Cell < NCellsOwned; ++Cell)
-      LocWidths[Cell] = 2.0_Real * std::sqrt(AreaCellH(Cell) / Pi);
+      LocWidths[Cell] = passive(2.0_Real * std::sqrt(AreaCellH(Cell) / Pi));
 
    // Gather the number of owned cells on each task to set the offsets
    I4 LocCount = NCellsOwned;
@@ -595,7 +597,7 @@ void HorzMesh::computeMedianCellWidth() {
       ABORT_ERROR("HorzMesh: MPI error gathering cell counts for the median "
                   "cell width");
 
-   std::vector<Real> AllWidths;
+   std::vector<PassiveReal> AllWidths;
    if (MyTask == Root) {
       I4 NCellsTot = 0;
       for (int Task = 0; Task < NTasks; ++Task) {
@@ -617,7 +619,7 @@ void HorzMesh::computeMedianCellWidth() {
 
    // Median of all cell widths (mean of the two middle values when the number
    // of cells is even)
-   Real Median = 0.0_Real;
+   PassiveReal Median = 0.0_Real;
    if (MyTask == Root) {
       auto Mid = AllWidths.begin() + AllWidths.size() / 2;
       std::nth_element(AllWidths.begin(), Mid, AllWidths.end());

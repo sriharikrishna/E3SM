@@ -483,7 +483,7 @@ class TimeStepper {
    bool PrepareFirstStepCalled = false;
 
    // Time step projection factor of the first time stepper stage
-   Real FirstProjFactor;
+   PassiveReal FirstProjFactor;
 
    /// Reset frazil fluxes accumulated across the current outer ocean step.
    void resetFrazilFluxes() const;

@@ -1355,7 +1355,7 @@ HostArray2DReal computeReferenceVel(const HostArray2DReal &InitVel,
          continue;
 
       auto edgeAvg = [&](const auto &Arr, I4 K) {
-         return 0.5 * (R8(Arr(C0, K)) + R8(Arr(C1, K)));
+         return 0.5 * (R8(passive(Arr(C0, K))) + R8(passive(Arr(C1, K))));
       };
 
       // Coupling between layers K and K+1 through the interface between them
@@ -1375,7 +1375,8 @@ HostArray2DReal computeReferenceVel(const HostArray2DReal &InitVel,
          const R8 HK = edgeAvg(HH, K);
          R8 DiagOnly = HK * (1.0 + DT * RayleighCoeff);
          if (BottomDragEnabled && K == KMax) {
-            const R8 VelMag = std::sqrt(R8(KEH(C0, K)) + R8(KEH(C1, K)));
+            const R8 VelMag =
+                std::sqrt(R8(passive(KEH(C0, K))) + R8(passive(KEH(C1, K))));
             DiagOnly += DT * R8(ImplicitDrag) * VelMag /
                         (R8(RhoSw) * edgeAvg(SpecVH, K));
          }
@@ -1384,7 +1385,7 @@ HostArray2DReal computeReferenceVel(const HostArray2DReal &InitVel,
          Lower[K]        = -GAbove;
          Upper[K]        = -GBelow;
          Diag[K]         = GAbove + GBelow + DiagOnly;
-         Rhs[K]          = HK * R8(InitVel(IEdge, K));
+         Rhs[K]          = HK * R8(passive(InitVel(IEdge, K)));
       }
 
       // Thomas algorithm: forward elimination and back substitution
@@ -1441,7 +1442,7 @@ void testRayleighDampingDecay(const std::string &TestName, Real Coeff) {
    const auto Mesh   = HorzMesh::getDefault();
    const auto VCoord = VertCoord::getDefault();
    const R8 DT       = getImplicitTimeStep();
-   const R8 Factor   = 1.0 / (1.0 + DT * Coeff);
+   const R8 Factor   = 1.0 / (1.0 + DT * passive(Coeff));
 
    HostArray2DReal InitVel;
    HostArray2DReal Vel =
@@ -1513,7 +1514,7 @@ void testRayleighDampingCombined() {
    HostArray2DReal InitVel;
    HostArray2DReal Vel =
        runImplicitVelVertMix(true, true, true, Coeff, InitVel);
-   HostArray2DReal RefVel = computeReferenceVel(InitVel, true, Coeff);
+   HostArray2DReal RefVel = computeReferenceVel(InitVel, true, passive(Coeff));
 
    // Also make sure the damping changed the result
    HostArray2DReal UndampedInitVel;

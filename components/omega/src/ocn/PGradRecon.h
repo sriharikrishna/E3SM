@@ -76,7 +76,7 @@ KOKKOS_INLINE_FUNCTION Real linearReconSlope(
     const Real PressMidHi  ///< [in] mid-layer pressure at KHi
 ) {
    const Real DeltaPress = PressMidHi - PressMidLo;
-   return (DeltaPress != 0.0_Real) ? (ValueHi - ValueLo) / DeltaPress
+   return (DeltaPress != 0.0_Real) ? Real((ValueHi - ValueLo) / DeltaPress)
                                    : 0.0_Real;
 }
 

@@ -162,6 +162,9 @@ struct Kokkos::reduction_identity<decltype(OMEGA::Real(1))> {
   static KOKKOS_INLINE_FUNCTION auto max() {
     return Kokkos::reduction_identity<OMEGA::PassiveReal>::max();
   }
+  static KOKKOS_INLINE_FUNCTION auto min() {
+    return Kokkos::reduction_identity<OMEGA::PassiveReal>::min();
+  }
   static KOKKOS_INLINE_FUNCTION auto sum() {
     return Kokkos::reduction_identity<OMEGA::PassiveReal>::sum();
   }
@@ -179,6 +182,7 @@ namespace Kokkos {
   }
   KOKKOS_CODI_MATH(sqrt);
   KOKKOS_CODI_MATH(abs);
+  KOKKOS_CODI_MATH(fabs);
   KOKKOS_CODI_MATH(sin);
   KOKKOS_CODI_MATH(cos);
   KOKKOS_CODI_MATH(tan);
@@ -211,6 +215,7 @@ namespace Kokkos {
   KOKKOS_CODI_MATH2(fmin, fmin);
   KOKKOS_CODI_MATH2(pow, pow);
   KOKKOS_CODI_MATH2(atan2, atan2);
+  KOKKOS_CODI_MATH2(copysign, copysign);
 #undef KOKKOS_CODI_MATH2
 
   // max/min with mixed arguments (passive literal, active Real, CoDiPack

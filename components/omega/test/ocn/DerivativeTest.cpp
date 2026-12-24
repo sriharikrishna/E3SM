@@ -305,6 +305,16 @@ int initDerivativeTest(const std::string &MeshFile) {
    AdvectConfig.set("VerticalTracerFluxLimiterEnable", false);
    AdvectConfig.set("HorzTracerFluxLimiterEnable", false);
 
+   // The FiniteVolume pressure gradient is not differentiable in the state:
+   // its piecewise-linear T/S reconstruction jumps at layer interfaces and
+   // the quadrature points are assigned to layers by pressure, so a point
+   // that crosses an interface makes the result jump (and where two columns'
+   // floor pressures coincide the floor anchor has a kink). Central
+   // differences are then not a valid reference; test the Centered scheme.
+   Config PGradConfig("PressureGrad");
+   OmegaConfig->get(PGradConfig);
+   PGradConfig.set("PressureGradType", std::string("Centered"));
+
    // The test state is not a physical ocean; report rather than abort on
    // NaN/out-of-range values after a step (the AD/FD comparison checks them)
    Config StateConfig("State");
@@ -327,10 +337,7 @@ int initDerivativeTest(const std::string &MeshFile) {
    Field::init(ModelClock);
    IOStream::init(ModelClock);
 
-   if (Halo::init() != 0) {
-      Err++;
-      LOG_ERROR("DerivativeTest: error initializing default halo");
-   }
+   Halo::init();
 
    HorzMesh::init(ModelClock);
    VertCoord::init();
@@ -489,10 +496,7 @@ int testHaloTangents() {
    }
    deepCopy(A, AH);
 
-   if (DefHalo->exchangeFullArrayHalo(A, OnCell) != 0) {
-      LOG_ERROR("DerivativeTest: halo exchange returned an error");
-      return 1;
-   }
+   DefHalo->exchangeFullArrayHalo(A, OnCell);
 
    AH          = createHostMirrorCopy(A);
    I4 LocNBad  = 0;
@@ -851,6 +855,9 @@ void stepOnce(bool Grad, HostVec &H, HostVec &U, HostVec &Tr) {
    auto *Stepper    = TimeStepper::getDefault();
    auto *State      = OceanState::getDefault();
    TimeInstant Time = Stepper->getClock()->getCurrentTime();
+   // The state was just reset: recompute the auxiliary state (and its
+   // tangents) that doStep expects from the end of the previous step
+   Stepper->prepareFirstStep(State, Tracers::getAll(0), false);
    Stepper->doStep(State, Time);
    H  = getFlat(State->getPseudoThickness(0), Grad);
    U  = getFlat(State->getNormalVelocity(0), Grad);

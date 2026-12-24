@@ -1233,22 +1233,22 @@ void testSalinityConversion() {
    const Real SalRTol = 1e-12;
 
    constexpr int NSaConv          = 4;
-   const Real SaConvTest[NSaConv] = {5.0, 20.0, 35.0, 40.0}; // g/kg
+   const ConstReal SaConvTest[NSaConv] = {5.0, 20.0, 35.0, 40.0}; // g/kg
    constexpr int NPoints          = 8;
    // The last point lies just past the North Pole, as a pole cell's latitude
    // can in single precision
-   const Real LonDegTest[NPoints]   = {19.0,  36.0, -150.0, 210.0,
+   const ConstReal LonDegTest[NPoints]   = {19.0,  36.0, -150.0, 210.0,
                                        -30.0, 0.0,  180.0,  0.0};
-   const Real LatDegTest[NPoints]   = {58.0,  41.5, 30.0,  30.0,
+   const ConstReal LatDegTest[NPoints]   = {58.0,  41.5, 30.0,  30.0,
                                        -60.0, 0.0,  -87.0, 90.0000036};
    const bool InBalticTest[NPoints] = {true,  false, false, false,
                                        false, false, false, false};
 
    for (int IPt = 0; IPt < NPoints; ++IPt) {
-      const Real LonDeg = LonDegTest[IPt];
-      const Real LatDeg = LatDegTest[IPt];
-      const Real GswLat = std::clamp(LatDeg, SalinityConversion::MinLatDeg,
-                                     SalinityConversion::MaxLatDeg);
+      const ConstReal LonDeg = LonDegTest[IPt];
+      const ConstReal LatDeg = LatDegTest[IPt];
+      const ConstReal GswLat = std::clamp(
+          LatDeg, SalinityConversion::MinLatDeg, SalinityConversion::MaxLatDeg);
 
       if (InBalticTest[IPt] !=
           (gsw_sp_from_sa_baltic(35.0, LonDeg, GswLat) < GSW_ERROR_LIMIT)) {
@@ -1262,7 +1262,7 @@ void testSalinityConversion() {
                                      Offset);
 
       for (int ISa = 0; ISa < NSaConv; ++ISa) {
-         const Real SaVal      = SaConvTest[ISa];
+         const ConstReal SaVal = SaConvTest[ISa];
          const Real SpExpected = gsw_sp_from_sa(SaVal, 0.0, LonDeg, GswLat);
          const Real SpVal      = Slope * SaVal + Offset;
          if (!Math::isApprox(SpVal, SpExpected, SalRTol)) {
@@ -1270,7 +1270,8 @@ void testSalinityConversion() {
                         "Sa={}, expected {}, got {}",
                         LonDeg, LatDeg, SaVal, SpExpected, SpVal);
          }
-         const Real SaExpected = gsw_sa_from_sp(SpVal, 0.0, LonDeg, GswLat);
+         const Real SaExpected =
+             gsw_sa_from_sp(passive(SpVal), 0.0, LonDeg, GswLat);
          const Real SaBack     = (SpVal - Offset) / Slope;
          if (!Math::isApprox(SaBack, SaExpected, SalRTol)) {
             ABORT_ERROR("testSalinityConversion: Sa FAIL at ({}, {}) and "
@@ -1283,7 +1284,7 @@ void testSalinityConversion() {
    // Device conversion over the mesh, against GSW-C on the host
    const auto *Mesh = HorzMesh::getDefault();
    const I4 NCells  = Mesh->NCellsOwned;
-   const Real SaVal = 35.0;
+   const ConstReal SaVal = 35.0;
    Eos *TestEos     = Eos::getInstance();
    OMEGA_SCOPE(SalCnv, TestEos->SalinityConv);
 
@@ -1301,11 +1302,12 @@ void testSalinityConversion() {
    for (I4 ICell = 0; ICell < NCells; ++ICell) {
       Real SpExpected = SaVal / Psu2Gpkg;
       if (Mesh->OnSphere) {
-         const Real LonDeg = Mesh->LonCellH(ICell) * Rad2Deg;
-         const Real LatDeg = std::clamp(Mesh->LatCellH(ICell) * Rad2Deg,
-                                        SalinityConversion::MinLatDeg,
-                                        SalinityConversion::MaxLatDeg);
-         SpExpected        = gsw_sp_from_sa(SaVal, 0.0, LonDeg, LatDeg);
+         const PassiveReal LonDeg = passive(Mesh->LonCellH(ICell)) * Rad2Deg;
+         const PassiveReal LatDeg =
+             std::clamp(passive(Mesh->LatCellH(ICell)) * Rad2Deg,
+                        SalinityConversion::MinLatDeg,
+                        SalinityConversion::MaxLatDeg);
+         SpExpected = gsw_sp_from_sa(SaVal, 0.0, LonDeg, LatDeg);
       }
       if (!Math::isApprox(SpArrayH(ICell), SpExpected, SalRTol) ||
           !Math::isApprox(SaArrayH(ICell), SaVal, SalRTol)) {

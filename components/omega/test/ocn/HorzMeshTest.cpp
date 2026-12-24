@@ -608,9 +608,10 @@ int main(int argc, char *argv[]) {
 
       // Test the mesh scaling coefficients computed when the mesh was created,
       // which are based on the global median cell width.
-      std::vector<Real> LocWidths(LocCells);
+      std::vector<PassiveReal> LocWidths(LocCells);
       for (int Cell = 0; Cell < LocCells; ++Cell)
-         LocWidths[Cell] = 2.0_Real * std::sqrt(passive(Mesh->AreaCellH(Cell)) / Pi);
+         LocWidths[Cell] =
+             2.0_Real * std::sqrt(passive(Mesh->AreaCellH(Cell)) / Pi);
 
       std::vector<I4> CellCounts(NumTasks, 0);
       Err = MPI_Allgather(&LocCells, 1, MPI_INT32_T, CellCounts.data(), 1,
@@ -622,8 +623,8 @@ int main(int argc, char *argv[]) {
       for (int Task = 1; Task < NumTasks; ++Task)
          CellOffsets[Task] = CellOffsets[Task - 1] + CellCounts[Task - 1];
 
-      std::vector<Real> AllWidths(CellOffsets[NumTasks - 1] +
-                                  CellCounts[NumTasks - 1]);
+      std::vector<PassiveReal> AllWidths(CellOffsets[NumTasks - 1] +
+                                         CellCounts[NumTasks - 1]);
       Err = MPI_Allgatherv(LocWidths.data(), LocCells, MPI_RealKind,
                            AllWidths.data(), CellCounts.data(),
                            CellOffsets.data(), MPI_RealKind, Comm);
