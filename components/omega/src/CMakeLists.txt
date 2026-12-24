@@ -279,4 +279,11 @@ if(OMEGA_BUILD_EXECUTABLE)
 
   set_target_properties(${OMEGA_EXE_NAME} PROPERTIES LINKER_LANGUAGE CXX)
 
+  # Derivative driver, CoDiPack builds only (see drivers/ad/OceanADDriver.cpp)
+  if(CoDiPack_FOUND)
+    add_executable(omegaAD.exe drivers/ad/OceanADDriver.cpp)
+    target_link_libraries(omegaAD.exe PRIVATE ${OMEGA_LIB_NAME} OmegaLibFlags)
+    set_target_properties(omegaAD.exe PROPERTIES LINKER_LANGUAGE CXX)
+  endif()
+
 endif()
