@@ -3,6 +3,7 @@
 #include "Error.h"
 #include "Field.h"
 #include "Logging.h"
+#include "PGrad.h"
 #include "Pacer.h"
 #include "SubmesoEddies.h"
 #include "Tendencies.h"
@@ -94,9 +95,21 @@ void AuxiliaryState::computeMomVertAux(const OceanState *State,
    const auto &SurfacePressure = VCoord->SurfacePressure;
    VCoord->computePressure(PseudoThickCell, SurfacePressure);
 
-   // compute specific volume
-   const auto &PressureMid = VCoord->PressureMid;
-   EosInstance->computeSpecVol(ConservTemp, AbsSalinity, PressureMid);
+   // compute specific volume. The FiniteVolume pressure gradient also needs
+   // the specific volume derivatives, which computeSpecVolAndDerivs supplies
+   // from the same single equation-of-state evaluation. It fills SpecVol as
+   // well, so it replaces rather than accompanies computeSpecVol; the branch
+   // is here so that a Centered run does not pay for the derivative
+   // arithmetic. The default PressureGrad instance is queried because the
+   // scheme is a model-wide choice and AuxiliaryState holds no PressureGrad.
+   const auto &PressureMid   = VCoord->PressureMid;
+   const PressureGrad *PGrad = PressureGrad::getDefault();
+   if (PGrad && PGrad->getType() == PressureGradType::FiniteVolume) {
+      EosInstance->computeSpecVolAndDerivs(ConservTemp, AbsSalinity,
+                                           PressureMid);
+   } else {
+      EosInstance->computeSpecVol(ConservTemp, AbsSalinity, PressureMid);
+   }
 
    // compute geometric height
    VCoord->computeGeomZHeight(PseudoThickCell, EosInstance->SpecVol);
@@ -134,6 +147,7 @@ void AuxiliaryState::computeTransportVelocity(
    Array2DReal NormalVelocity          = State->getNormalVelocity(VelTimeLevel);
    const auto &NormalTransportVelocity = TransportAux.NormalTransportVelocity;
 
+   OMEGA_SCOPE(NVertLayers, VCoord->NVertLayers);
    OMEGA_SCOPE(MinLayerEdgeBot, VCoord->MinLayerEdgeBot);
    OMEGA_SCOPE(MaxLayerEdgeTop, VCoord->MaxLayerEdgeTop);
 
@@ -163,12 +177,20 @@ void AuxiliaryState::computeTransportVelocity(
    parallelForOuter(
        "computeTransportVelocity", {Mesh->NEdgesAll},
        KOKKOS_LAMBDA(int IEdge, const TeamMember &Team) {
+          // copy NormalVelocity using full vertical extent to preserve
+          // the 3-zone masking enforced by applyEdgeLayerMask
+          parallelForInner(
+              Team, NVertLayers, INNER_LAMBDA(int K) {
+                 NormalTransportVelocity(IEdge, K) = NormalVelocity(IEdge, K);
+              });
+
+          teamBarrier(Team);
+
           const int KMin = MinLayerEdgeBot(IEdge);
           const int KMax = MaxLayerEdgeTop(IEdge);
 
           parallelForInner(
               Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
-                 NormalTransportVelocity(IEdge, K) = NormalVelocity(IEdge, K);
                  if (TransportVelocityAdd.data()) {
                     NormalTransportVelocity(IEdge, K) +=
                         TransportVelocityAdd(IEdge, K);
@@ -680,8 +702,7 @@ void AuxiliaryState::readConfigOptions(Config *OmegaConfig) {
 //------------------------------------------------------------------------------
 // Perform auxiliary state halo exchange
 // Note that only non-computed auxiliary variables needs to be exchanged
-I4 AuxiliaryState::exchangeHalo() {
-   I4 Err = 0;
+void AuxiliaryState::exchangeHalo() {
 
    // Performing halo exchange on individual tracers because full halo exchange
    // on a 2D array assumes the first dimension is the vertical
@@ -690,10 +711,10 @@ I4 AuxiliaryState::exchangeHalo() {
    for (I4 LTracer = 0; LTracer < NTracers; ++LTracer) {
       auto TracerSurfClimoCell = Kokkos::subview(
           SurfTracerRestAux.TracersMonthlySurfClimoCell, LTracer, Kokkos::ALL);
-      Err += MeshHalo->exchangeFullArrayHalo(TracerSurfClimoCell, OnCell);
+      MeshHalo->exchangeFullArrayHalo(TracerSurfClimoCell, OnCell);
    }
 
-   return Err;
+   return;
 
 } // end exchangeHalo
 

@@ -57,6 +57,8 @@
 ///      # has no barotropic subcycle
 ///      BtrTimeStepper: Predictor-Corrector
 ///      BtrTimeStep: 0000_00:00:20
+///      # Halo width for barotropic decomposition; must be at least 3
+///      BarotropicHaloWidth: Auto
 ///      # Iterations over stages 1-3. Two are needed for the RK2 predictor-
 ///      # corrector structure; one degrades the scheme to forward Euler.
 ///      NTimeStepIteration: 2
@@ -160,11 +162,19 @@ class TimeStepper {
                        TimeInstant &SimTime ///< [inout] current simulation time
    ) const = 0;
 
-   /// Optional method-specific state initialization after initial/restart read.
-   virtual void initializeStateFromInput(
-       OceanState *, ///< [inout] model state after input has been read
-       bool          ///< [in] true if restart input initialized the state
-   ) const {}
+   /// Method-specific initialization to set up the first time step after
+   /// initial/restart read. Calling doStep before calling this function is an
+   /// error.
+   virtual void prepareFirstStep(
+       OceanState *State, const Array3DReal &CurTracerArray,
+       bool ReadRestart ///< [in] true if restart input initialized the state
+   );
+
+   // Get decomposition of barotropic fields
+   virtual Decomp *getBarotropicDecomp() const { return nullptr; }
+
+   // Get halo exchange for barotropic fields
+   virtual Halo *getBarotropicHalo() const { return nullptr; }
 
    /// 1st stage of two-stage initialization for the default time stepper
    /// This version with no input parameters is for standalone mode
@@ -334,27 +344,27 @@ class TimeStepper {
    /// Resets the pseudo-thickness at the working time level to the initial
    /// condition stored at the reference time level.
    void prescribeThickness(
-       OceanState *State1, ///< [out] destination state
-       int TimeLevel1,     ///< [in] time level index of the reference data
-       OceanState *State2, ///< [in] source state (initial condition)
-       int TimeLevel2      ///< [in] time level index of the destination data
+       OceanState *DstState, ///< [out] destination state
+       int DstTimeLevel,     ///< [in] time level index of the destination data
+       OceanState *SrcState, ///< [in] source state (initial condition)
+       int SrcTimeLevel      ///< [in] time level index of the reference data
    ) const;
 
    /// Resets the velocity at the working time level to the initial condition.
    void prescribeVelocity(
-       OceanState *State1, ///< [out] destination state
-       int TimeLevel1,     ///< [in] time level index of the reference data
-       OceanState *State2, ///< [in] source state (initial condition)
-       int TimeLevel2,     ///< [in] time level index of the destination data
+       OceanState *DstState, ///< [out] destination state
+       int DstTimeLevel,     ///< [in] time level index of the destination data
+       OceanState *SrcState, ///< [in] source state (initial condition)
+       int SrcTimeLevel,     ///< [in] time level index of the reference data
        const TimeInstant &SimTime ///< [in] current simulation time
    ) const;
 
    /// Reset thickness and velocity to their initial values
    void prescribeState(
-       OceanState *State1, ///< [out] destination state
-       int TimeLevel1,     ///< [in] time level index of the reference data
-       OceanState *State2, ///< [in] source state (initial condition)
-       int TimeLevel2,     ///< [in] time level index of the destination data
+       OceanState *DstState, ///< [out] destination state
+       int DstTimeLevel,     ///< [in] time level index of the destination data
+       OceanState *SrcState, ///< [in] source state (initial condition)
+       int SrcTimeLevel,     ///< [in] time level index of the reference data
        const TimeInstant &SimTime ///< [in] current simulation time
    ) const;
 
@@ -414,6 +424,12 @@ class TimeStepper {
        const std::string &TimerPrefix ///< [in] timer name prefix
    ) const;
 
+   /// Computes all auxiliary variables and performs other setup (e.g.
+   /// prescribes state ) for the first stage of the next time step. It also
+   /// validates the current state.
+   void prepareNextStep(OceanState *State,
+                        const Array3DReal &CurTracerArray) const;
+
  protected:
    /// Name of time stepper
    std::string Name;
@@ -462,6 +478,12 @@ class TimeStepper {
    HorzMesh *Mesh;           /// Ptr to horizontal mesh info
    VertCoord *VCoord;        /// Ptr to vertical coordinate
    Halo *MeshHalo;           /// Ptr to defined halos
+
+   // Flag that indicates prepareFirstStep has been called
+   bool PrepareFirstStepCalled = false;
+
+   // Time step projection factor of the first time stepper stage
+   Real FirstProjFactor;
 
    /// Reset frazil fluxes accumulated across the current outer ocean step.
    void resetFrazilFluxes() const;

@@ -104,7 +104,12 @@ static void initStateForTimeStepper(
    // before the first step.
    TimeStepper *DefStepper = TimeStepper::getDefault();
    OceanState *DefState    = OceanState::getDefault();
-   DefStepper->initializeStateFromInput(DefState, ReadRestart);
+
+   // Do not time auxiliary computations outside of the time stepping loop
+   // to make the time stepping timer stack easier to interpret
+   Pacer::disableTiming();
+   DefStepper->prepareFirstStep(DefState, Tracers::getAll(0), ReadRestart);
+   Pacer::enableTiming();
 }
 
 //------------------------------------------------------------------------------
@@ -162,6 +167,9 @@ int ocnInit(MPI_Comm Comm ///< [in] ocean MPI communicator
    Metadata ReqMeta; // empty requested metadata from file
    TimeStepperStartType StartType = DefStepper->getStartType();
    bool ReadRestart               = false;
+   // ContinueRestart is True only for true temporal continuations
+   // (Continue/Branch), which resume at the restart time.
+   bool ContinueRestart = false;
 
    // Read from either initial state stream or restart stream based
    // on the start option
@@ -178,8 +186,9 @@ int ocnInit(MPI_Comm Comm ///< [in] ocean MPI communicator
    case TimeStepperStartType::Branch:
    case TimeStepperStartType::Continue: {
       ReqMeta["SimulationTime"] = SimTimeStr; // request current sim time
-      Err1        = IOStream::read("RestartRead", ModelClock, ReqMeta);
-      ReadRestart = true;
+      Err1            = IOStream::read("RestartRead", ModelClock, ReqMeta);
+      ReadRestart     = true;
+      ContinueRestart = true;
 
       // Reset the current time to the input time from restart file and
       // update the end alarm and stop time.
@@ -191,11 +200,13 @@ int ocnInit(MPI_Comm Comm ///< [in] ocean MPI communicator
       DefStepper->resetEndAlarm();
    } break;
 
-   // Branch a simulation from a previous restart file but keep the
-   // simulation StartTime rather than the restart time
+   // Start a simulation from a previous restart file but keep the
+   // simulation StartTime rather than the restart time. Because the clock is
+   // re-dated to StartTime, analysis accumulators must begin a fresh period, so
+   // ContinueRestart is intentionally left false (no applyRestartState below).
    case TimeStepperStartType::Hybrid:
       Err1 = IOStream::read("RestartRead", ModelClock, ReqMeta);
-      CHECK_ERROR_ABORT(Err1, "Error reading restart file for branch run");
+      CHECK_ERROR_ABORT(Err1, "Error reading restart file for hybrid run");
       ReadRestart = true;
       break;
 
@@ -213,6 +224,16 @@ int ocnInit(MPI_Comm Comm ///< [in] ocean MPI communicator
    // Update Halo/Host arrays with new state, auxiliary state, and tracer fields
    Err = initUpdateHaloAndHostArrays();
 
+   // Restore the sample count and period flag for each restart-persisting
+   // analysis operator from the checkpoint Fields just read. (The partial sum
+   // is restored directly by the restart read.) Only done for true temporal
+   // continuations (Continue/Branch); Hybrid keeps the config StartTime and so
+   // begins a fresh averaging period, with the first sample overwriting any
+   // partial sum left in the output array by the restart read.
+   if (ContinueRestart) {
+      Analysis::getDefault()->applyRestartState();
+   }
+
    // Finish any time-stepper specific state initialization
    initStateForTimeStepper(ReadRestart);
 
@@ -228,7 +249,9 @@ int ocnInit1(MPI_Comm Comm,                 ///< [in] ocean MPI communicator
              const TimeStepperStartType StartType, ///< [in] sim start type
              const TimeInstant &StartTime, ///< [in] simulation start time
              const CouplingInitParams &CouplingParams, ///< [in] coupler info
-             const IO::IOInitParams &IOParams ///< [in] driver-owned IO params
+             const int IOSysID,       ///< [in] driver-owned IO system id
+             const int IOType,        ///< [in] driver-owned IO type
+             const int IONetCDFFormat ///< [in] driver-owned netCDF format
 ) {
 
    I4 Err = 0; // return error code
@@ -247,7 +270,8 @@ int ocnInit1(MPI_Comm Comm,                 ///< [in] ocean MPI communicator
    readTimingConfig(OmegaConfig);
 
    // initialize remaining Omega modules
-   Err = initOmegaModules(Comm, StartType, StartTime, CouplingParams, IOParams);
+   Err = initOmegaModules(Comm, StartType, StartTime, CouplingParams, IOSysID,
+                          IOType, IONetCDFFormat);
    if (Err != 0)
       ABORT_ERROR("ocnInit: Error initializing Omega modules");
 
@@ -329,6 +353,13 @@ int ocnInit1(MPI_Comm Comm,                 ///< [in] ocean MPI communicator
 
    Err = initUpdateHaloAndHostArrays();
 
+   // Restore the sample count and period flag for each restart-persisting
+   // analysis operator from the checkpoint Fields just read. (The partial sum
+   // is restored directly by the restart read.)
+   if (CoupledReadRestart) {
+      Analysis::getDefault()->applyRestartState();
+   }
+
    // Finish any time-stepper specific state initialization
    initStateForTimeStepper(CoupledReadRestart);
 
@@ -343,17 +374,21 @@ void ocnInit2(const Real *CplToOcnData, Real *OcnToCplData) {
 
    SfcCoupling *DefSfcCoupling = SfcCoupling::getDefault();
    OceanState *DefOceanState   = OceanState::getDefault();
+   Frazil *DefFrazil           = Frazil::getDefault();
+   Forcing *DefForcing         = Forcing::getDefault();
+   VertCoord *DefVertCoord     = VertCoord::getDefault();
 
    DefSfcCoupling->attachData(CplToOcnData, OcnToCplData);
 
    // Populate export fields with initial SST, SSS, velocities, and SSH
-   DefSfcCoupling->updateExportFields(DefOceanState, Tracers::getAll(0));
+   DefSfcCoupling->updateExportFields(DefOceanState, Tracers::getAll(0),
+                                      DefForcing, DefFrazil, DefVertCoord);
 
-   DefSfcCoupling->exportToCoupler();
+   DefSfcCoupling->exportToCoupler(DefOceanState, DefFrazil, DefVertCoord);
 
-   // No importFromCoupler/applyImportFields here. The coupler has not filled
-   // x2o yet, so importing would overwrite the initial-state SurfacePressure
-   // with uninitialized memory. ocnRun calls both at the start of every
+   // No DefSfcCoupling->importFromCoupler(...) call here. The coupler has not
+   // filled the x2o buffer yet, so importing would overwrite the initial state
+   // with uninitialized memory. ocnRun calls the import at the start of every
    // coupling interval, including the first, so nothing is missed.
 } // end ocnInit2
 
@@ -375,12 +410,7 @@ static int initOmegaModulesImpl() {
 
    Field::init(ModelClock);
    Decomp::init();
-
-   Err = Halo::init();
-   if (Err != 0) {
-      ABORT_ERROR("ocnInit: Error initializing default halo");
-   }
-
+   Halo::init();
    HorzMesh::init(ModelClock);
    VertCoord::init();
    Tracers::init();
@@ -432,13 +462,13 @@ int initOmegaModules(MPI_Comm Comm) {
 // Initializes time stepper and other modules using coupler provided inputs
 int initOmegaModules(MPI_Comm Comm, TimeStepperStartType StartType,
                      const TimeInstant &StartTime,
-                     const CouplingInitParams &CParams,
-                     const IO::IOInitParams &IOParams) {
+                     const CouplingInitParams &CParams, int IOSysID, int IOType,
+                     int IONetCDFFormat) {
    int Err = 0;
    // Initialize time stepper (phase 1) using coupler provided time parameters
    // Calendar should have already been initalized
    TimeStepper::init1(StartType, StartTime);
-   IO::init(Comm, IOParams);
+   IO::init(IOSysID, IOType, IONetCDFFormat);
    Err = initOmegaModulesImpl();
    SfcCoupling::init(CParams);
 
@@ -452,7 +482,8 @@ int initUpdateHaloAndHostArrays() {
 
    OceanState *DefState = OceanState::getDefault();
    I4 CurTimeLevel      = 0;
-   DefState->exchangeHalo(CurTimeLevel);
+   Halo *BarotropicHalo = TimeStepper::getDefault()->getBarotropicHalo();
+   DefState->exchangeHalo(CurTimeLevel, BarotropicHalo);
 
    // Enforce layer masks on state and tracer variables: fully-inactive layers
    // get FillValueReal, boundary layers get 0, active layers keep their
@@ -469,11 +500,7 @@ int initUpdateHaloAndHostArrays() {
    DefAuxState->exchangeHalo();
 
    // Now update tracers - assume using same time level index
-   Err = Tracers::exchangeHalo(CurTimeLevel);
-   if (Err != 0) {
-      ABORT_ERROR("Error updating tracer halo");
-   }
-
+   Tracers::exchangeHalo(CurTimeLevel);
    Tracers::copyToHost(CurTimeLevel);
 
    return Err;

@@ -18,6 +18,7 @@
 #include "HorzMesh.h"
 #include "HorzOperators.h"
 #include "KPPMix.h"
+#include "MathUtils.h"
 #include "TimeStepper.h"
 #include "TriDiagSolvers.h"
 
@@ -41,12 +42,14 @@ GradRichardsonNum::GradRichardsonNum(const HorzMesh *Mesh,
       DvEdge(Mesh->DvEdge) {}
 
 OneTwoOneFilter::OneTwoOneFilter(const VertCoord *VCoord)
-    : MinLayerCell(VCoord->MinLayerCell), MaxLayerCell(VCoord->MaxLayerCell) {}
+    : NVertLayersP1(VCoord->NVertLayersP1), MinLayerCell(VCoord->MinLayerCell),
+      MaxLayerCell(VCoord->MaxLayerCell) {}
 
 VelVertMixSetupOnEdge::VelVertMixSetupOnEdge(const HorzMesh *Mesh,
                                              const VertCoord *VCoord)
     : Enabled(false), ImplicitBottomDragEnabled(false),
-      BottomDragCoeff(0.0_Real), LocRhoSw(RhoSw),
+      BottomDragCoeff(0.0_Real), RayleighDampingEnabled(false),
+      RayleighDampingCoeff(0.0_Real), LocRhoSw(RhoSw),
       NVertLayers(VCoord->NVertLayers), CellsOnEdge(Mesh->CellsOnEdge),
       EdgeMask(VCoord->EdgeMask), MinLayerEdgeBot(VCoord->MinLayerEdgeBot),
       MaxLayerEdgeTop(VCoord->MaxLayerEdgeTop) {}
@@ -204,9 +207,40 @@ void VertMix::init() {
           "VertMix::init: Parameter Shear:Exponent not found in ShearConfig");
 
       Err += ShearConfig.get("RiSmoothLoops",
-                             DefVertMix->ComputeVertMixShear.RiSmoothLoops);
+                             DefVertMix->ComputeOneTwoOneFilter.RiSmoothLoops);
       CHECK_ERROR_ABORT(Err, "VertMix::init: Parameter Shear:RiSmoothLoops not "
                              "found in ShearConfig");
+   }
+
+   /// Get RayleighDamping group from Omega config
+   Config RayleighConfig("RayleighDamping");
+   Err += OmegaConfig->get(RayleighConfig);
+   CHECK_ERROR_ABORT(
+       Err, "VertMix::init: RayleighDamping group not found in Config");
+
+   Err += RayleighConfig.get(
+       "Enable", DefVertMix->VelVertMixSetup.RayleighDampingEnabled);
+   CHECK_ERROR_ABORT(Err, "VertMix::init: Parameter RayleighDamping:Enable not "
+                          "found in RayleighConfig");
+
+   if (!DefVertMix->VelVertMixSetup.RayleighDampingEnabled) {
+      LOG_INFO("VertMix::init: Rayleigh damping is disabled.");
+   } else {
+      Err += RayleighConfig.get(
+          "DampingCoeff", DefVertMix->VelVertMixSetup.RayleighDampingCoeff);
+      CHECK_ERROR_ABORT(Err, "VertMix::init: Parameter "
+                             "RayleighDamping:DampingCoeff not found in "
+                             "RayleighConfig");
+
+      if (DefVertMix->VelVertMixSetup.RayleighDampingCoeff < 0.0_Real) {
+         ABORT_ERROR("VertMix::init: RayleighDamping:DampingCoeff must be "
+                     "non-negative but got {}",
+                     DefVertMix->VelVertMixSetup.RayleighDampingCoeff);
+      }
+
+      LOG_INFO("VertMix::init: Rayleigh damping is enabled with coefficient "
+               "{} s^-1.",
+               DefVertMix->VelVertMixSetup.RayleighDampingCoeff);
    }
 } // end init
 
@@ -235,102 +269,71 @@ void VertMix::computeVertMix(const Array2DReal &NormalVelocity,
    OMEGA_SCOPE(LocBackVisc, BackVisc);
    OMEGA_SCOPE(MinLayerCell, VCoord->MinLayerCell);
    OMEGA_SCOPE(MaxLayerCell, VCoord->MaxLayerCell);
-   const Real LocConvDiff       = LocComputeVertMixConv.ConvDiff;
-   const Real LocConvTriggerBVF = LocComputeVertMixConv.ConvTriggerBVF;
-   Array1DI4 KPPBoundaryLayerIndex("VertMix-KPPBoundaryLayerIndex",
-                                   Mesh->NCellsSize);
-   deepCopy(KPPBoundaryLayerIndex, -1);
+   Array1DI4 KPPBoundaryLayerIndex;
    KPPMix *KPPInstance      = KPPMix::getInstance();
    const bool LocKPPEnabled = (KPPInstance && KPPInstance->Enabled);
    if (LocKPPEnabled) {
-      deepCopy(KPPBoundaryLayerIndex, KPPInstance->OSBLDepthIndex);
+      KPPBoundaryLayerIndex = KPPInstance->OSBLDepthIndex;
    }
-   OMEGA_SCOPE(LocKPPBoundaryLayerIndex, KPPBoundaryLayerIndex);
 
    /// First, initialize VertDiff and VertVisc to background values
    parallelForOuter(
        "VertMix-BackAndRich", {Mesh->NCellsAll},
        KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
-          const int KMin   = MinLayerCell(ICell);
-          const int KMax   = MaxLayerCell(ICell) + 1;
-          const int KRange = vertRangeChunked(KMin, KMax);
+          const int KMin = MinLayerCell(ICell);
+          const int KMax = MaxLayerCell(ICell) + 1;
 
           parallelForInner(
-              Team, KRange, INNER_LAMBDA(int KChunk) {
-                 const int KStart = chunkStart(KChunk, KMin);
-                 const int KLen   = chunkLength(KChunk, KStart, KMax);
-                 for (int KVec = 0; KVec < KLen; ++KVec) {
-                    const int K           = KStart + KVec;
-                    LocVertDiff(ICell, K) = LocBackDiff;
-                    LocVertVisc(ICell, K) = LocBackVisc;
-                    LocGradRichNum(ICell, K) =
-                        LocComputeGradRichardsonNum.RiInitValue;
-                    LocGradRichNumSmoothed(ICell, K) =
-                        LocComputeGradRichardsonNum.RiInitValue;
-                 }
+              Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
+                 LocVertDiff(ICell, K) = LocBackDiff;
+                 LocVertVisc(ICell, K) = LocBackVisc;
+                 LocGradRichNum(ICell, K) =
+                     LocComputeGradRichardsonNum.RiInitValue;
+                 LocGradRichNumSmoothed(ICell, K) =
+                     LocComputeGradRichardsonNum.RiInitValue;
               });
        });
    /// Second, compute shear mixing if enabled
    if (LocComputeVertMixShear.Enabled) {
       /// Compute Richardson number
       parallelForOuter(
-          "VertMix-ComputeRi", {Mesh->NCellsAll},
+          "VertMix-ComputeRi",
+          LaunchConfig({Mesh->NCellsAll},
+                       TeamScratch<Real>(2 * VCoord->NVertLayers)),
           KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
-             const int KMin   = MinLayerCell(ICell) + 1;
-             const int KMax   = MaxLayerCell(ICell);
-             const int KRange = vertRangeChunked(KMin, KMax);
-
-             parallelForInner(
-                 Team, KRange, INNER_LAMBDA(int KChunk) {
-                    LocComputeGradRichardsonNum(
-                        LocGradRichNum, ICell, KChunk, NormalVelocity,
-                        TangentialVelocity, BruntVaisalaFreqSq);
-                 });
+             LocComputeGradRichardsonNum(Team, LocGradRichNum, ICell,
+                                         NormalVelocity, TangentialVelocity,
+                                         BruntVaisalaFreqSq);
 
              teamBarrier(Team);
 
              // Fill Richardson number at vertical boundaries using the
              // closest valid value. This is equivalent to doing one-sided
              // differencing at the boundary.
-             Kokkos::single(
-                 PerTeam(Team), INNER_LAMBDA() {
+             singleInner(
+                 Team, INNER_LAMBDA() {
                     LocGradRichNum(ICell, MinLayerCell(ICell)) =
-                        LocGradRichNum(ICell, KMin);
+                        LocGradRichNum(ICell, MinLayerCell(ICell) + 1);
                     LocGradRichNum(ICell, MaxLayerCell(ICell) + 1) =
-                        LocGradRichNum(ICell, KMax);
+                        LocGradRichNum(ICell, MaxLayerCell(ICell));
                  });
           });
       /// Smooth Richardson number with 1-2-1 filter the number of times
       /// specified by RiSmoothLoops
-      deepCopy(LocGradRichNumSmoothed, LocGradRichNum);
-      for (int SmoothLoop = 0;
-           SmoothLoop < LocComputeVertMixShear.RiSmoothLoops; ++SmoothLoop) {
-         parallelForOuter(
-             "VertMix-RiSmooth", {Mesh->NCellsAll},
-             KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
-                const int KMin   = MinLayerCell(ICell);
-                const int KMax   = MaxLayerCell(ICell);
-                const int KRange = vertRangeChunked(KMin, KMax);
-                parallelForInner(
-                    Team, KRange, INNER_LAMBDA(int KChunk) {
-                       LocOneTwoOneFilter(LocGradRichNumSmoothed, ICell, KChunk,
-                                          LocGradRichNumSmoothed);
-                    });
-             });
-      }
+      parallelForOuter(
+          "VertMix-RiSmooth",
+          LaunchConfig({Mesh->NCellsAll},
+                       TeamScratch<Real>(2 * VCoord->NVertLayersP1)),
+          KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
+             LocOneTwoOneFilter(Team, LocGradRichNumSmoothed, ICell,
+                                LocGradRichNum);
+          });
       /// Compute shear mixing using smoothed Richardson number
       parallelForOuter(
           "VertMix-Shear", {Mesh->NCellsAll},
           KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
-             const int KMin   = MinLayerCell(ICell) + 1;
-             const int KMax   = MaxLayerCell(ICell);
-             const int KRange = vertRangeChunked(KMin, KMax);
-
-             parallelForInner(
-                 Team, KRange, INNER_LAMBDA(int KChunk) {
-                    LocComputeVertMixShear(LocVertDiff, LocVertVisc, ICell,
-                                           KChunk, LocGradRichNumSmoothed);
-                 });
+             LocComputeVertMixShear(Team, LocVertDiff, LocVertVisc, ICell,
+                                    LocGradRichNumSmoothed);
           });
    }
 
@@ -358,7 +361,7 @@ void VertMix::computeVertMix(const Array2DReal &NormalVelocity,
       parallelFor(
           "VertMix-KPP", {Mesh->NCellsAll, NVertLayers + 1},
           KOKKOS_LAMBDA(I4 ICell, I4 K) {
-             if (K <= LocKPPBoundaryLayerIndex(ICell) + 1) {
+             if (K <= KPPBoundaryLayerIndex(ICell) + 1) {
                 if (KPPMergeMode == 1) {
                    LocVertDiff(ICell, K) = LocKPPVertDiff(ICell, K);
                    LocVertVisc(ICell, K) = LocKPPVertVisc(ICell, K);
@@ -375,26 +378,8 @@ void VertMix::computeVertMix(const Array2DReal &NormalVelocity,
       parallelForOuter(
           "VertMix-Conv", {Mesh->NCellsAll},
           KOKKOS_LAMBDA(I4 ICell, const TeamMember &Team) {
-             const int KMin   = MinLayerCell(ICell) + 1;
-             const int KMax   = MaxLayerCell(ICell);
-             const int KRange = vertRangeChunked(KMin, KMax);
-
-             parallelForInner(
-                 Team, KRange, INNER_LAMBDA(int KChunk) {
-                    const I4 KStart = chunkStart(KChunk, KMin);
-                    const I4 KLen   = chunkLength(KChunk, KStart, KMax);
-                    for (int KVec = 0; KVec < KLen; ++KVec) {
-                       const I4 K = KStart + KVec;
-                       const bool ApplyConv =
-                           (!LocKPPEnabled) ||
-                           (K > LocKPPBoundaryLayerIndex(ICell) + 1);
-                       if (ApplyConv &&
-                           BruntVaisalaFreqSq(ICell, K) < LocConvTriggerBVF) {
-                          LocVertDiff(ICell, K) += LocConvDiff;
-                          LocVertVisc(ICell, K) += LocConvDiff;
-                       }
-                    }
-                 });
+             LocComputeVertMixConv(Team, LocVertDiff, LocVertVisc, ICell,
+                                   BruntVaisalaFreqSq, KPPBoundaryLayerIndex);
           });
    }
    /// Finally, zero viscosity/diffusivity at surface and bottom boundaries
@@ -543,8 +528,8 @@ void VertMix::applyVelVertMixImplicit(
       parallelForOuter(
           LConfig, KOKKOS_LAMBDA(int, const TeamMember &Team) {
              const int IStart = Team.league_rank() * LocVecLength;
-             const int ILen   = Kokkos::max(
-                 0, Kokkos::min(LocVecLength, LocNEdgesOwned - IStart));
+             const int ILen =
+                 Math::max(0, Math::min(LocVecLength, LocNEdgesOwned - IStart));
 
              TriDiagDiffScratch Scratch(Team, NVertLayers);
 
@@ -650,8 +635,8 @@ void VertMix::applyTracerVertMixImplicit(
          parallelForOuter(
              LConfig, KOKKOS_LAMBDA(int, const TeamMember &Team) {
                 const int IStart = Team.league_rank() * LocVecLength;
-                const int ILen   = Kokkos::max(
-                    0, Kokkos::min(LocVecLength, LocNCellsOwned - IStart));
+                const int ILen   = Math::max(
+                    0, Math::min(LocVecLength, LocNCellsOwned - IStart));
 
                 TriDiagDiffScratch Scratch(Team, NVertLayers);
 
@@ -738,22 +723,13 @@ void VertMix::VertMixImplicit(OceanState *State, AuxiliaryState *AuxState,
 
    // TODO: Temporary handling of computation of tangential velocity
    // Compute tangential velocity
-   OMEGA_SCOPE(MinLayerEdgeBot, VCoord->MinLayerEdgeBot);
-   OMEGA_SCOPE(MaxLayerEdgeTop, VCoord->MaxLayerEdgeTop);
    OMEGA_SCOPE(LocTangentialVelocity, TangentialVelocity);
 
-   TangentialReconOnEdge TanReconEdge(Mesh);
+   TangentialReconOnEdge TanReconEdge(Mesh, VCoord);
 
    parallelForOuter(
        {Mesh->NEdgesAll}, KOKKOS_LAMBDA(int IEdge, const TeamMember &Team) {
-          const int KMin   = MinLayerEdgeBot(IEdge);
-          const int KMax   = MaxLayerEdgeTop(IEdge);
-          const int KRange = vertRangeChunked(KMin, KMax);
-          parallelForInner(
-              Team, KRange, INNER_LAMBDA(int KChunk) {
-                 TanReconEdge(LocTangentialVelocity, IEdge, KChunk,
-                              NormalVelEdge);
-              });
+          TanReconEdge(Team, LocTangentialVelocity, IEdge, NormalVelEdge);
        });
 
    // Refresh kinetic energy for the implicit bottom drag
@@ -778,8 +754,8 @@ void VertMix::VertMixImplicit(OceanState *State, AuxiliaryState *AuxState,
    AuxState->computeMomVertAux(State, TracerArray, TimeLevel);
 
    // Compute Brunt-Vaisala frequency squared
-   EqState->computeBruntVaisalaFreqSq(
-       ConservTemp, AbsSalinity, VCoord->PressureInterface, EqState->SpecVol);
+   EqState->computeBruntVaisalaFreqSq(ConservTemp, AbsSalinity,
+                                      VCoord->PressureMid, EqState->SpecVol);
 
    // Compute vertical mixing coefficients
    computeVertMix(NormalVelEdge, LocTangentialVelocity,

@@ -30,6 +30,8 @@ namespace OMEGA {
 class HorzMesh {
 
  private:
+   Decomp *MeshDecomp; ///< decomposition of this mesh
+
    /// Creates dimensions associated with mesh if not already computed
    void createDimensions(Decomp *MeshDecomp ///< [in] decomposition for mesh
    );
@@ -41,6 +43,10 @@ class HorzMesh {
    /// Finishes filling arrays read from input file by filling halo regions
    /// and creating host mirror copies
    void completeReadArrays();
+
+   /// Computes the global median of the cell widths, where the width of a
+   /// cell is the diameter of a circle with the same area as the cell
+   void computeMedianCellWidth();
 
    /// The horizontal mesh defined for the default decomposition. Used to
    /// provide a shortcut to this common mesh
@@ -70,6 +76,13 @@ class HorzMesh {
    /// Computes the mesh scaling coefficients for any Del2 or Del4 mixing
    /// operator
    void computeMeshScaling();
+
+   /// Computes the Coriolis parameter at cells, edges and vertices from
+   /// latitude and the Earth's rotation rate (spherical meshes only)
+   void computeCoriolis();
+
+   /// Returns the decomposition associated with this mesh
+   Decomp *getDecomp() const;
 
    // Variables
    // Since these are used frequently, we make them public to reduce the
@@ -233,6 +246,9 @@ class HorzMesh {
                                    ///  each of the edgesOnEdge
 
    // Coriolis
+   // On spherical meshes, these are computed as 2 * Omega * sin(lat) from
+   // the Earth's rotation rate; on planar meshes, they are read from the
+   // mesh file.
 
    Array1DReal FEdge;      ///< Coriolis parameter at edges (radians s^-1)
    HostArray1DReal FEdgeH; ///< Coriolis parameter at edges (radians s^-1)
@@ -252,6 +268,9 @@ class HorzMesh {
    HostArray2DReal EdgeSignOnVertexH; ///< Sign of vector connecting vertices
 
    // Mesh scaling
+   Real MedianCellWidth; ///< Global median cell width (m), the reference
+                         ///< width for the mesh scaling coefficients
+
    Array1DReal MeshScalingDel2;      /// Coef to Laplacian mixing terms
    HostArray1DReal MeshScalingDel2H; /// Coef to Laplacian mixing terms
 

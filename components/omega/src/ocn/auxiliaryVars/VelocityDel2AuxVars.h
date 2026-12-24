@@ -3,6 +3,7 @@
 
 #include "DataTypes.h"
 #include "HorzMesh.h"
+#include "MathUtils.h"
 #include "OmegaKokkos.h"
 #include "VertCoord.h"
 
@@ -30,13 +31,8 @@ class VelocityDel2AuxVars {
       const int JVertex1 = VerticesOnEdge(IEdge, 1);
 
       const Real InvDcEdge = 1._Real / DcEdge(IEdge);
-#ifdef USE_CODIPACK
       const Real InvDvEdge =
-          1._Real / ::codi::max(DvEdge(IEdge), 0.25_Real * DcEdge(IEdge));
-#else
-      const Real InvDvEdge =
-          1._Real / Kokkos::max(DvEdge(IEdge), 0.25_Real * DcEdge(IEdge));
-#endif
+          1._Real / Math::max(DvEdge(IEdge), 0.25_Real * DcEdge(IEdge));
 
       const int KMin = MinLayerEdgeBot(IEdge);
       const int KMax = MaxLayerEdgeTop(IEdge);

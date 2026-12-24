@@ -332,14 +332,14 @@ add_omega_test(
     "-n;8"
 )
 
-##############################
-# Driver-owned IO params test
-##############################
+###############################
+# Coupled (driver-owned) IO init test
+###############################
 
 add_omega_test(
-    IO_INIT_PARAMS_TEST
-    testIOInitParams.exe
-    base/IOInitParamsTest.cpp
+    IO_COUPLED_INIT_TEST
+    testIOCoupledInit.exe
+    base/IOCoupledInitTest.cpp
     "-n;8"
 )
 
@@ -481,6 +481,20 @@ add_omega_test(
   testPGrad.exe
   ocn/PGradTest.cpp
   "-n;1"
+)
+
+# The pressure gradient exactness gate is run in single precision as well.
+# The finite-volume scheme differences the integrand before integrating it and
+# so forms no large quantities anywhere, which predicts that the cancellation
+# should survive the reduced precision; running PressureGradCentered alongside,
+# which does form and cancel large quantities, is what makes the result
+# interpretable.
+add_omega_test(
+  PGRAD_SINGLE_PRECISION_TEST
+  testPGradSinglePrecision.exe
+  ocn/PGradTest.cpp
+  "-n;1"
+  single_precision
 )
 
 ##################
@@ -776,4 +790,23 @@ add_omega_test(
     testSubmesoEddies.exe
     ocn/SubmesoEddiesTest.cpp
     "-n;2"
+)
+
+###################
+# Math utils tests
+###################
+
+add_omega_test(
+  MATH_UTILS_TEST
+    testMathUtils.exe
+    base/MathUtilsTest.cpp
+    "-n;1"
+)
+
+add_omega_test(
+  MATH_UTILS_SINGLE_PRECISION_TEST
+    testMathUtilsSinglePrecision.exe
+    base/MathUtilsTest.cpp
+    "-n;1"
+    single_precision
 )

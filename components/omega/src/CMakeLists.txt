@@ -3,6 +3,19 @@
 # create library flag target for LibOmega
 add_library(OmegaLibFlags INTERFACE)
 
+# Machine flags from omega_collect_machine_flags(), for Omega's targets only.
+# SHELL: keeps each set whole through CMake's de-duplication (e.g. the pair
+# -Xsycl-target-backend "-device pvc"); the guards keep them off Fortran.
+if(OMEGA_MACHINE_CXX_FLAGS)
+  target_compile_options(OmegaLibFlags INTERFACE
+                         "$<$<COMPILE_LANGUAGE:CXX>:SHELL:${OMEGA_MACHINE_CXX_FLAGS}>")
+endif()
+
+if(OMEGA_MACHINE_LINK_FLAGS)
+  target_link_options(OmegaLibFlags INTERFACE
+                      "$<$<LINK_LANGUAGE:CXX>:SHELL:${OMEGA_MACHINE_LINK_FLAGS}>")
+endif()
+
 target_include_directories(
     OmegaLibFlags
     INTERFACE
@@ -26,6 +39,23 @@ target_compile_definitions(
     OMEGA_ARCH=${OMEGA_ARCH}
     OMEGA_VECTOR_LENGTH=${OMEGA_VECTOR_LENGTH}
 )
+
+# Debug builds compile with -g and no -O level, so g++ builds Omega's C++
+# code at -O0. Without inlining, Kokkos kernels on the host (SERIAL and
+# OPENMP) run about 130 times slower than in a Release build, too slow for
+# multi-day debug tests. -Og keeps the code debuggable but makes it about 30
+# times faster. Fortran sources and the external libraries keep the usual
+# debug flags.
+if(("${OMEGA_ARCH}" STREQUAL "SERIAL" OR "${OMEGA_ARCH}" STREQUAL "OPENMP")
+   AND CMAKE_CXX_COMPILER_ID STREQUAL "GNU"
+   AND ("${OMEGA_BUILD_TYPE}" STREQUAL "Debug" OR
+        "${OMEGA_BUILD_TYPE}" STREQUAL "DEBUG"))
+  target_compile_options(
+      OmegaLibFlags
+      INTERFACE
+      $<$<COMPILE_LANGUAGE:CXX>:-Og>
+  )
+endif()
 
 if(OMEGA_SINGLE_PRECISION)
   target_compile_definitions(
@@ -84,6 +114,20 @@ if(MeDiPack_FOUND)
       USE_MEDIPACK=1
   )
   target_link_libraries(OmegaLibFlags INTERFACE MeDiPack)
+endif()
+# Debug builds compile with -g and no -O level, which icpx applies to SYCL
+# device code as -O0. Unoptimized kernels need so much private memory that
+# the GPU runtime's per-kernel private allocations fill a whole PVC tile and
+# runs eventually crash with a GPU page fault (Omega issue #666). Optimize
+# Omega's C++ code at -O1 in that case. Fortran sources and the external
+# libraries keep the usual debug flags.
+if("${OMEGA_ARCH}" STREQUAL "SYCL" AND
+   ("${OMEGA_BUILD_TYPE}" STREQUAL "Debug" OR "${OMEGA_BUILD_TYPE}" STREQUAL "DEBUG"))
+  target_compile_options(
+      OmegaLibFlags
+      INTERFACE
+      $<$<COMPILE_LANGUAGE:CXX>:-O1>
+  )
 endif()
 
 target_link_options(

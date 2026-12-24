@@ -55,6 +55,7 @@ userGuide/PGrad
 userGuide/Timing
 userGuide/VerticalMixingCoeff
 userGuide/KPPMix
+userGuide/RayleighDamping
 userGuide/SubmesoEddies
 userGuide/VertAdv
 userGuide/Forcing
@@ -68,12 +69,13 @@ userGuide/Analysis
 :maxdepth: 2
 
 devGuide/QuickStart
-devGuide/CondaEnv
+devGuide/DevEnv
 devGuide/Linting
 devGuide/Docs
 devGuide/BuildDocs
 devGuide/Testing
 devGuide/DataTypes
+devGuide/MathUtils
 devGuide/ParallelLoops
 devGuide/MachEnv
 devGuide/Config
@@ -109,6 +111,7 @@ devGuide/PGrad
 devGuide/Timing
 devGuide/VerticalMixingCoeff
 devGuide/KPPMix
+devGuide/RayleighDamping
 devGuide/SubmesoEddies
 devGuide/VertAdv
 devGuide/Forcing
@@ -127,6 +130,7 @@ design/Analysis
 design/Broadcast
 design/Config
 design/Coupling
+design/CppLinting
 design/DataTypes
 design/Decomp
 design/Driver
@@ -140,8 +144,11 @@ design/Logging
 design/MachEnv
 design/Metadata
 design/PGrad
+design/PGradHighOrder
 design/IO
 design/IOStreams
+design/RayleighDamping
+design/RiverRunoffVerticalSpreading
 design/Reductions
 design/State
 design/StateValidation

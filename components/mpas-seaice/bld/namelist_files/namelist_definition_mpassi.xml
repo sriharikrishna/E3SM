@@ -319,7 +319,7 @@ Default: Defined in namelist_defaults.xml
 	category="initialize" group="initialize">
 Earth radius in m
 
-Valid values: Any positive real number.
+Valid values: Any positive real number, or -1 to use the shared Earth radius in coupled builds.
 Default: Defined in namelist_defaults.xml
 </entry>
 
@@ -531,9 +531,9 @@ Default: Defined in namelist_defaults.xml
 
 <entry id="config_frazil_coupling_type" type="char*1024"
 	category="forcing" group="forcing">
-Type of frazil ice coupling.
+Type of frazil ice coupling. Coupled configurations support 'external' and 'omega-fluxes'. The 'omega-fluxes' option requires config_ocean_surface_type = 'free'.
 
-Valid values: 'external', 'internal', 'fresh_ice_correction'
+Valid values: 'external', 'internal', 'fresh_ice_correction', 'omega-fluxes'
 Default: Defined in namelist_defaults.xml
 </entry>
 

@@ -67,6 +67,9 @@ contains
     use seaice_special_boundaries, only: &
          seaice_init_special_boundaries, &
          seaice_set_special_boundaries_tracers
+#ifdef CCSMCOUPLED
+    use shr_const_mod, only: SHR_CONST_REARTH
+#endif
 
     type(domain_type), intent(inout) :: &
          domain !< Input/Output:
@@ -83,7 +86,21 @@ contains
     character(len=strKIND), pointer :: &
          config_column_physics_type
 
+    real(kind=RKIND), pointer :: &
+         config_earth_radius
+
     call mpas_log_write("seaice_init: Initialize sea-ice model")
+
+    call mpas_pool_get_config(domain % configs, "config_earth_radius", config_earth_radius)
+#ifdef CCSMCOUPLED
+    if (config_earth_radius == -1.0_RKIND) then
+       config_earth_radius = SHR_CONST_REARTH
+       call mpas_log_write("Using shared Earth radius: $r", realArgs=(/config_earth_radius/))
+    endif
+#endif
+    if (.not. (config_earth_radius > 0.0_RKIND)) then
+       call mpas_log_write("config_earth_radius must be positive", messageType=MPAS_LOG_CRIT)
+    endif
 
     ! check configs
     call seaice_check_configs_coupled(domain)
@@ -2760,6 +2777,7 @@ contains
     ! abort
     call MPAS_pool_get_config(domain % configs, "config_category_bounds_type", config_category_bounds_type)
     call MPAS_pool_get_config(domain % configs, "config_frazil_coupling_type", config_frazil_coupling_type)
+     call MPAS_pool_get_config(domain % configs, "config_ocean_surface_type", config_ocean_surface_type)
     call MPAS_pool_get_config(domain % configs, "config_thermodynamics_type", config_thermodynamics_type)
     call MPAS_pool_get_config(domain % configs, "config_sea_freezing_temperature_type", config_sea_freezing_temperature_type)
     call MPAS_pool_get_config(domain % configs, "config_itd_conversion_type", config_itd_conversion_type)
@@ -2780,11 +2798,19 @@ contains
            messageType=MPAS_LOG_CRIT)
     endif
 
-    if (trim(config_frazil_coupling_type) /= "external") then
+    if (trim(config_frazil_coupling_type) /= "external" .and. &
+      trim(config_frazil_coupling_type) /= "omega-fluxes") then
       call mpas_log_write(&
-           'seaice_check_configs_coupled: config_frazil_coupling_type must be external', &
+           'seaice_check_configs_coupled: config_frazil_coupling_type must be external or omega-fluxes', &
            messageType=MPAS_LOG_CRIT)
     endif
+
+         if (trim(config_frazil_coupling_type) == "omega-fluxes" .and. &
+           trim(config_ocean_surface_type) /= "free") then
+           call mpas_log_write(&
+              'seaice_check_configs_coupled: omega-fluxes requires config_ocean_surface_type = free', &
+              messageType=MPAS_LOG_CRIT)
+         endif
 
     if (trim(config_thermodynamics_type) /= "mushy") then
       call mpas_log_write(&
@@ -2867,7 +2893,6 @@ contains
     call MPAS_pool_get_config(domain % configs, "config_ridging_redistribution_function", config_ridging_redistribution_function)
     call MPAS_pool_get_config(domain % configs, "config_ocean_heat_transfer_type", config_ocean_heat_transfer_type)
     call MPAS_pool_get_config(domain % configs, "config_salt_flux_coupling_type", config_salt_flux_coupling_type)
-    call MPAS_pool_get_config(domain % configs, "config_ocean_surface_type", config_ocean_surface_type)
 
     call MPAS_pool_get_config(domain % configs, "config_use_column_physics", config_use_column_physics)
     call MPAS_pool_get_config(domain % configs, "config_use_column_itd_thermodynamics", config_use_column_itd_thermodynamics)

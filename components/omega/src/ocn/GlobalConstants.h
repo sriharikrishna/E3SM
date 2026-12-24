@@ -71,8 +71,9 @@ constexpr ConstReal CpFw = pcd::pure_water_specific_heat_capacity_reference;
 constexpr ConstReal CpSw = pcd::seawater_specific_heat_capacity_reference;
 // Specific heat capacity of seawater ~ J/(kg*K) (from Physical Constants
 // Dictionary)
-constexpr ConstReal Cp0Sw =
-    3991.86795711963; // Specific heat capacity of seawater for TEOS-10
+constexpr ConstReal Cp0Sw = pcd::seawater_specific_heat_capacity_teos10;
+// Specific heat capacity of seawater for TEOS-10 ~ J/(kg*K) (from Physical
+// Constants Dictionary)
 constexpr ConstReal CpIce = pcd::sea_ice_specific_heat_capacity_reference;
 // Specific heat capacity of ice ~ J/(kg*K) (from Physical Constants Dictionary)
 constexpr ConstReal LatIce = pcd::latent_heat_of_fusion_reference;
@@ -102,10 +103,12 @@ constexpr ConstReal Rad2Deg =
     pcd::radian; // Radians to degrees (from Physical Constants Dictionary)
 constexpr ConstReal Deg2Rad =
     pcd::degree; // Degrees to radians (from Physical Constants Dictionary)
-constexpr ConstReal Salt2PPt = 1000.0;   // Salinity (kg/kg) to parts per thousand
-constexpr ConstReal SS0      = 35.16504; // Standard ocean reference salinity (g/kg)
-constexpr ConstReal Psu2Gpkg =
-    SS0 / 35.0; // Unit conversion factor for salinities (psu -> g/kg)
+constexpr ConstReal Salt2PPt = 1000.0; // Salinity (kg/kg) to parts per thousand
+constexpr ConstReal SS0      = pcd::ocean_reference_salinity_teos10;
+// Standard ocean reference salinity ~ g/kg (from Physical Constants Dictionary)
+constexpr ConstReal Psu2Gpkg = pcd::reference_salinity_per_practical_salinity_teos10;
+// Unit conversion factor for salinities (psu -> g/kg) (from Physical Constants
+// Dictionary)
 constexpr ConstReal Sfac       = 0.0248826675584615; // 1 / (40 * Psu2Gpkg)
 constexpr ConstReal PPt2Salt   = 1.0e-3;    // Parts per thousand to salinity (kg/kg)
 constexpr ConstReal Mass2Sv    = 1.0e-12;   // Mass flux (kg/s) to Sverdrup

@@ -4,21 +4,24 @@
 // out-of-bounds conditions. Abort behaviour is controlled at runtime via the
 // YAML options Omega::State::Validation::AbortOnNan (default true) and
 // Omega::State::Validation::AbortOnOOB (default false). When an abort flag is
-// set a critical error log with backtrace is emitted and MPI_Abort is called;
-// otherwise a CRITICAL log message is written and execution continues.
+// set a critical error log with backtrace is emitted and Error::abort is
+// called; otherwise a CRITICAL log message is written and execution continues.
 //
 //===----------------------------------------------------------------------===//
 
 #include "StateValidation.h"
+#include "MathUtils.h"
 
 #include "AuxiliaryState.h"
 #include "Config.h"
 #include "DataTypes.h"
+#include "Eos.h"
 #include "Error.h"
 #include "Logging.h"
 #include "MachEnv.h"
 #include "OceanState.h"
 #include "OmegaKokkos.h"
+#include "Reductions.h"
 #include "Tracers.h"
 #include "VertCoord.h"
 #include "mpi.h"
@@ -60,12 +63,12 @@ static ValidationAbortConfig getValidationAbortConfig() {
 }
 
 //------------------------------------------------------------------------------
-// Helper: abort on the local Omega communicator with a message and backtrace
+// Helper: abort with a message and backtrace. Error::abort is used rather
+// than MPI_Abort so that a single-task run exits instead of hanging.
 static void abortWithMessage(const std::string &Msg) {
    LOG_CRITICAL("{}", Msg);
    cpptrace::generate_trace().print();
-   MPI_Comm Comm = MachEnv::getDefault()->getComm();
-   MPI_Abort(Comm, static_cast<int>(ErrorCode::Critical));
+   Error::abort();
 }
 
 //------------------------------------------------------------------------------
@@ -87,7 +90,7 @@ static std::pair<I4, I4> checkArray2D(const Array2DReal &Arr, I4 NRows,
              return;
           }
           Real Val = Arr(Row, Col);
-          if (Kokkos::isnan(Val)) {
+          if (Math::isnan(Val)) {
              ++Accum;
           }
        },
@@ -100,7 +103,7 @@ static std::pair<I4, I4> checkArray2D(const Array2DReal &Arr, I4 NRows,
              return;
           }
           Real Val = Arr(Row, Col);
-          if (!Kokkos::isnan(Val)) {
+          if (!Math::isnan(Val)) {
              if (Val > MaxVal) {
                 ++Accum;
              } else if (CheckMin && Val < MinVal) {
@@ -131,7 +134,7 @@ static std::pair<I4, I4> checkTracerArray(const Array3DReal &Tracers3D,
              return;
           }
           Real Val = Tracers3D(TracerIdx, Cell, K);
-          if (Kokkos::isnan(Val)) {
+          if (Math::isnan(Val)) {
              ++Accum;
           }
        },
@@ -144,7 +147,7 @@ static std::pair<I4, I4> checkTracerArray(const Array3DReal &Tracers3D,
              return;
           }
           Real Val = Tracers3D(TracerIdx, Cell, K);
-          if (!Kokkos::isnan(Val)) {
+          if (!Math::isnan(Val)) {
              if (Val < MinVal || Val > MaxVal) {
                 ++Accum;
              }
@@ -267,7 +270,7 @@ std::pair<I4, I4> checkOceanState(const OceanState *State,
 //------------------------------------------------------------------------------
 /// Validate ocean state fields for NaN and out-of-bounds conditions.
 /// Only active cells (where CellMask > 0) are checked.
-/// Aborts via MPI_Abort on failure.
+/// Aborts via Error::abort on failure.
 void validateOceanState(const OceanState *State, const AuxiliaryState *AuxState,
                         const VertCoord *VCoord, I4 TimeLevel) {
 
@@ -301,6 +304,19 @@ void validateOceanState(const OceanState *State, const AuxiliaryState *AuxState,
       LOG_CRITICAL("StateValidation: Ocean state validation failed with {} "
                    "NaNs and {} OOBs. {}; continuing after logging.",
                    NaNs, OOBs, Flags);
+   }
+
+   Eos *EosInstance = Eos::getInstance();
+   if (EosInstance) {
+      const I8 NNegSalinity = globalSum(EosInstance->NNegSalinity,
+                                        MachEnv::getDefault()->getComm());
+      if (NNegSalinity > 0) {
+         LOG_WARN("StateValidation: {} negative salinity value(s) seen by "
+                  "the EOS during this time step (summed over all stages "
+                  "and calls)",
+                  NNegSalinity);
+      }
+      EosInstance->NNegSalinity = 0;
    }
 }
 

@@ -8,7 +8,7 @@ Module HydrologyNoDrainageMod
   use shr_log_mod       , only : errMsg => shr_log_errMsg
   use decompMod         , only : bounds_type
   use elm_varctl        , only : iulog, use_vichydro, use_extrasnowlayers, use_firn_percolation_and_compaction
-  use elm_varcon        , only : e_ice, denh2o, denice, rpi, spval
+  use elm_varcon        , only : e_ice, denh2o, denice, rpi, spval, mm_h2o_to_mpa
   use atm2lndType       , only : atm2lnd_type
   use ocn2lndType       , only : ocn2lnd_type
   use lnd2atmType       , only : lnd2atm_type
@@ -22,7 +22,7 @@ Module HydrologyNoDrainageMod
   use ColumnDataType    , only : col_es, col_ws, col_wf
   use VegetationType    , only : veg_pp
   use TopounitDataType  , only : top_as, top_af ! Atmospheric state and flux variables
-  use elm_instMod       , only : alm_fates , ep_betr
+  use elm_instMod       , only : alm_fates
 
 
   use timeinfoMod
@@ -68,7 +68,7 @@ contains
     use landunit_varcon      , only : istice, istwet, istsoil, istice_mec, istcrop, istdlak
     use column_varcon        , only : icol_roof, icol_road_imperv, icol_road_perv, icol_sunwall
     use column_varcon        , only : icol_shadewall
-    use elm_varctl           , only : use_cn, use_betr, use_fates, use_pflotran, pf_hmode, use_fan
+    use elm_varctl           , only : use_cn, use_fates, use_pflotran, pf_hmode, use_fan
     use elm_varpar           , only : nlevgrnd, nlevsno, nlevsoi, nlevurb
     use SnowHydrologyMod     , only : SnowCompaction, CombineSnowLayers, DivideSnowLayers, DivideExtraSnowLayers, SnowCapping
     use SnowHydrologyMod     , only : SnowWater, BuildSnowFilter 
@@ -212,10 +212,6 @@ contains
 
       !!TODO:  need to fix the waterstate_vars dependence here.
 #ifndef _OPENACC
-      if (use_betr) then
-        call ep_betr%BeTRSetBiophysForcing(bounds, col_pp, veg_pp, 1, nlevsoi, waterstate_vars=col_ws)
-        call ep_betr%PreDiagSoilColWaterFlux(num_hydrologyc, filter_hydrologyc)
-      endif
 #endif
 
       call Compute_EffecRootFrac_And_VertTranSink(bounds, num_hydrologyc, &
@@ -254,14 +250,6 @@ contains
       end if
  
 #ifndef _OPENACC
-       if (use_betr) then
-          call ep_betr%BeTRSetBiophysForcing(bounds, col_pp, veg_pp, 1, nlevsoi, waterstate_vars=col_ws, &
-             waterflux_vars=col_wf, soilhydrology_vars = soilhydrology_vars)
-
-          call ep_betr%DiagAdvWaterFlux(num_hydrologyc, filter_hydrologyc)
-
-          call ep_betr%RetrieveBiogeoFlux(bounds, 1, nlevsoi, waterflux_vars=col_wf)
-       endif
 #endif
 
       if (use_vichydro) then
@@ -289,11 +277,6 @@ contains
 
 
 #ifndef _OPENACC
-      if (use_betr) then
-         !apply dew and sublimation fluxes, this is a temporary work aroud for tracking water isotope
-         !Jinyun Tang, Feb 4, 2015
-         call ep_betr%CalcDewSubFlux(bounds, col_pp, num_hydrologyc, filter_hydrologyc)
-      endif           
 #endif
       
       if (use_firn_percolation_and_compaction) then
@@ -483,7 +466,7 @@ contains
 
                   ! use the same contants used in the supercool so that psi for frozen soils is consistent
                   fsattmp = max(vwc/watsat(c,j), 0.001_r8)
-                  psi = sucsat(c,j) * (-9.8e-6_r8) * (fsattmp)**(-bsw(c,j))  ! Mpa
+                  psi = sucsat(c,j) * (-mm_h2o_to_mpa) * (fsattmp)**(-bsw(c,j))  ! Mpa
                   soilpsi(c,j) = min(max(psi,-15.0_r8),0._r8)
 
                else

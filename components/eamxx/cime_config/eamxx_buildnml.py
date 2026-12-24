@@ -15,7 +15,8 @@ sys.path.append(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 # SCREAM imports
 from eamxx_buildnml_impl import get_valid_selectors, get_child, has_child, refine_type, \
-        resolve_all_inheritances, gen_atm_proc_group, check_all_values, find_node
+        resolve_all_inheritances, gen_atm_proc_group, check_all_values, find_node, \
+        METADATA_ATTRIBS, is_metadata_attrib, is_leaf, is_open_node, apply_leaf_attribs
 from atm_manip import apply_atm_procs_list_changes_from_buffer, apply_non_atm_procs_list_changes_from_buffer
 
 from utils import ensure_yaml # pylint: disable=no-name-in-module
@@ -33,19 +34,6 @@ from CIME.test_status import TestStatus, RUN_PHASE
 logger = logging.getLogger(__name__) # pylint: disable=undefined-variable
 
 CIME_VAR_RE = re.compile(r'[$][{](\w+)[}]')
-
-# These are special attributes used by buildnml and other scripts to
-# perform some checks. In particular:
-#  - type: allows to verify compatibility (e.g., can't assing 3.2 to an integer)
-#  - valid_values: allows to specify a set of valid values
-#  - locked: if set to true, the parameter cannot be modified (via atmchange)
-#  - constraints: allows to specify constraints on values. Valid constraints
-#    are lt, le, ne, gt, ge, and mod. Multiple constrained are separated by ';'.
-#    Examples:
-#      - constraints="ge 0; lt 4" means the value V must satisfy V>=0 && V<4.
-#      - constraints="mod 2 eq 0" means the value V must be a multiple of 2.
-#  - optional: if set to true, marks a "file" param where UNSET is a valid/intentional value
-METADATA_ATTRIBS = ("type", "valid_values", "locked", "constraints", "inherit", "doc", "action", "optional")
 
 ###############################################################################
 def do_cime_vars(entry, case, refine=False, extra=None):
@@ -106,6 +94,60 @@ def do_cime_vars(entry, case, refine=False, extra=None):
     return entry
 
 ###############################################################################
+def get_total_subcycles(root, name):
+###############################################################################
+    """
+    Return the product of number_of_subcycles over the atm process with the
+    given name and all of the atm process groups enclosing it, starting from
+    the atm process node root. This is the number of times that process runs
+    (i.e., how many steps its step counter advances) per atm coupling step.
+    Only recurses through the processes listed in each group's atm_procs_list.
+
+    >>> xml_str = '''
+    ... <eamxx>
+    ...   <number_of_subcycles>1</number_of_subcycles>
+    ...   <atm_procs_list>sc_import,atm_step</atm_procs_list>
+    ...   <sc_import>
+    ...     <number_of_subcycles>1</number_of_subcycles>
+    ...   </sc_import>
+    ...   <atm_step>
+    ...     <number_of_subcycles>2</number_of_subcycles>
+    ...     <atm_procs_list>physics</atm_procs_list>
+    ...     <physics>
+    ...       <number_of_subcycles>3</number_of_subcycles>
+    ...       <atm_procs_list>rrtmgp</atm_procs_list>
+    ...       <rrtmgp>
+    ...         <number_of_subcycles>1</number_of_subcycles>
+    ...       </rrtmgp>
+    ...     </physics>
+    ...   </atm_step>
+    ... </eamxx>
+    ... '''
+    >>> import xml.etree.ElementTree as ET
+    >>> get_total_subcycles(ET.fromstring(xml_str), "rrtmgp")
+    6
+    >>> get_total_subcycles(ET.fromstring(xml_str), "shoc")
+    Traceback (most recent call last):
+    CIME.core.exceptions.CIMEError: ERROR: Atm process 'shoc' not found inside 'eamxx'
+    """
+
+    nsub_node = get_child(root,"number_of_subcycles",must_exist=False)
+    expect (nsub_node is not None,
+            f"Node '{root.tag}' does not look like an atm process (no number_of_subcycles)")
+    nsub = int(nsub_node.text)
+
+    if root.tag==name:
+        return nsub
+
+    apl = get_child(root,"atm_procs_list",must_exist=False)
+    children = [] if apl is None or not apl.text else apl.text.split(',')
+    for child in [get_child(root,c.strip()) for c in children]:
+        if find_node(child,name) is not None:
+            return nsub * get_total_subcycles(child,name)
+
+    expect (False, f"Atm process '{name}' not found inside '{root.tag}'")
+
+###############################################################################
 def perform_consistency_checks(case, xml):
 ###############################################################################
     """
@@ -115,9 +157,14 @@ def perform_consistency_checks(case, xml):
     >>> from eamxx_buildnml_impl import MockCase
     >>> xml_str = '''
     ... <params>
-    ...   <rrtmgp>
-    ...     <rad_frequency type="integer">3</rad_frequency>
-    ...   </rrtmgp>
+    ...   <eamxx>
+    ...     <number_of_subcycles>1</number_of_subcycles>
+    ...     <atm_procs_list>rrtmgp</atm_procs_list>
+    ...     <rrtmgp>
+    ...       <number_of_subcycles>1</number_of_subcycles>
+    ...       <rad_frequency type="integer">3</rad_frequency>
+    ...     </rrtmgp>
+    ...   </eamxx>
     ... </params>
     ... '''
     >>> import xml.etree.ElementTree as ET
@@ -164,6 +211,35 @@ def perform_consistency_checks(case, xml):
     CIME.core.exceptions.CIMEError: ERROR: rrtmgp::rad_frequency incompatible with restart frequency.
      Please, ensure restart happens on a step when rad is ON
      For daily (or less frequent) restart, rad_frequency must divide ATM_NCPL
+    >>> subcycled_xml_str = '''
+    ... <params>
+    ...   <eamxx>
+    ...     <number_of_subcycles>1</number_of_subcycles>
+    ...     <atm_procs_list>atm_step</atm_procs_list>
+    ...     <atm_step>
+    ...       <number_of_subcycles>2</number_of_subcycles>
+    ...       <atm_procs_list>rrtmgp</atm_procs_list>
+    ...       <rrtmgp>
+    ...         <number_of_subcycles>1</number_of_subcycles>
+    ...         <rad_frequency type="integer">2</rad_frequency>
+    ...       </rrtmgp>
+    ...     </atm_step>
+    ...   </eamxx>
+    ... </params>
+    ... '''
+    >>> subcycled_xml = ET.fromstring(subcycled_xml_str)
+    >>> case = MockCase({'ATM_NCPL':'48', 'REST_N':1, 'REST_OPTION':'nsteps'})
+    >>> perform_consistency_checks(case,subcycled_xml)
+    >>> case = MockCase({'ATM_NCPL':'48', 'REST_N':1800, 'REST_OPTION':'nseconds'})
+    >>> perform_consistency_checks(case,subcycled_xml)
+    >>> case = MockCase({'ATM_NCPL':'1', 'REST_N':1, 'REST_OPTION':'ndays'})
+    >>> perform_consistency_checks(case,subcycled_xml)
+    >>> subcycled_xml = ET.fromstring(subcycled_xml_str.replace('>2</rad','>3</rad'))
+    >>> case = MockCase({'ATM_NCPL':'48', 'REST_N':1, 'REST_OPTION':'nsteps'})
+    >>> perform_consistency_checks(case,subcycled_xml)
+    Traceback (most recent call last):
+    CIME.core.exceptions.CIMEError: ERROR: rrtmgp::rad_frequency (3 steps) incompatible with restart frequency (1 steps, with 2 rrtmgp steps per atm step).
+     Please, ensure restart happens on a step when rad is ON
     >>> turbulence_xml = ET.fromstring('''
     ... <params>
     ...   <homme><do_3d_turbulence_homme>false</do_3d_turbulence_homme></homme>
@@ -187,8 +263,11 @@ def perform_consistency_checks(case, xml):
         rest_n = int(case.get_value("REST_N"))
         rad_freq = int(find_node(rrtmgp,"rad_frequency").text)
         atm_ncpl = int(case.get_value("ATM_NCPL"))
+        # rad_frequency counts rrtmgp steps, and rrtmgp runs rad_nsub times per
+        # atm (coupling) step if it, or any group enclosing it, is subcycled
+        rad_nsub = get_total_subcycles(get_child(xml,"eamxx"),"rrtmgp")
         atm_tstep = 86400 / atm_ncpl
-        rad_tstep = atm_tstep * rad_freq
+        rad_tstep = atm_tstep * rad_freq / rad_nsub
 
         # Some tests (ERS) make late (run-phase) changes, so we cannot validate restart
         # settings until RUN phase
@@ -203,9 +282,10 @@ def perform_consistency_checks(case, xml):
         if rad_freq==1 or is_test_not_yet_run:
             pass
         elif rest_opt in ["nsteps", "nstep"]:
-            expect (rest_n % rad_freq == 0,
+            nsub_msg = "" if rad_nsub==1 else f", with {rad_nsub} rrtmgp steps per atm step"
+            expect ((rest_n*rad_nsub) % rad_freq == 0,
                     f"rrtmgp::rad_frequency ({rad_freq} steps) incompatible with "
-                    f"restart frequency ({rest_n} steps).\n"
+                    f"restart frequency ({rest_n} steps{nsub_msg}).\n"
                     " Please, ensure restart happens on a step when rad is ON")
         elif rest_opt in ["nseconds", "nsecond", "nminutes", "nminute", "nhours", "nhour"]:
             if rest_opt in ["nseconds", "nsecond"]:
@@ -216,7 +296,9 @@ def perform_consistency_checks(case, xml):
                 factor = 3600
 
             rest_tstep = factor*rest_n
-            expect (rest_tstep % rad_tstep == 0,
+            # Equivalent to rest_tstep % rad_tstep == 0, in integer arithmetic,
+            # since rad_tstep may not be an integer number of seconds
+            expect ((rest_tstep*atm_ncpl*rad_nsub) % (86400*rad_freq) == 0,
                     "rrtmgp::rad_frequency incompatible with restart frequency.\n"
                     " Please, ensure restart happens on a step when rad is ON\n"
                     f"  rest_tstep: {rest_tstep}\n"
@@ -224,7 +306,7 @@ def perform_consistency_checks(case, xml):
 
         else:
             # for "very infrequent" restarts, we request rad_freq to divide atm_ncpl
-            expect (atm_ncpl % rad_freq ==0,
+            expect ((atm_ncpl*rad_nsub) % rad_freq ==0,
                     "rrtmgp::rad_frequency incompatible with restart frequency.\n"
                     " Please, ensure restart happens on a step when rad is ON\n"
                     " For daily (or less frequent) restart, rad_frequency must divide ATM_NCPL")
@@ -265,36 +347,24 @@ def perform_consistency_checks(case, xml):
     # UNSET for aquaplanet compsets) retain their selector attributes after
     # evaluation. We skip those - a deliberate UNSET is not an error.
     #
-    enable_iop = find_node(xml, "enable_iop")
-    iop_file = find_node(xml, "iop_file")
-    iop_enabled = (enable_iop is not None and enable_iop.text is not None
-                   and enable_iop.text.strip().lower() == "true")
-
+    # Note: elements marked optional="true" are also skipped - UNSET is a valid
+    # value for them (e.g. iop_file, which is only needed for DP/IOP runs).
     parent_map = {child: parent for parent in xml.iter() for child in parent}
     unset_params = []
     file_type_elems = xml.findall('.//*[@type="file"]') + xml.findall('.//*[@type="array(file)"]')
     for item in file_type_elems:
         if item.text is None or not item.text.strip() or item.text.strip() == "UNSET":
-            # iop_file is required only when IOP is enabled.
-            if item is iop_file and not iop_enabled:
-                continue
             # Skip params explicitly marked optional: UNSET is valid for them.
             if item.attrib.get("optional") == "true":
                 continue
             # If any non-metadata attribute is present, a selector matched and
             # intentionally set this value to UNSET, so skip it.
-            selector_attribs = [k for k in item.attrib if k not in METADATA_ATTRIBS]
+            selector_attribs = [k for k in item.attrib if not is_metadata_attrib(k)]
             if selector_attribs:
                 continue
             parent = parent_map.get(item)
             path = "{} -> {}".format(parent.tag, item.tag) if parent is not None else item.tag
             unset_params.append(path)
-
-    iop_file_unset = (iop_file is None or iop_file.text is None
-                      or not iop_file.text.strip()
-                      or iop_file.text.strip() == "UNSET")
-    expect(not iop_enabled or not iop_file_unset,
-           "The iop_file parameter must be set when enable_iop is true.")
 
     if unset_params:
         scream_cmake_opts = case.get_value("SCREAM_CMAKE_OPTIONS") or ""
@@ -545,7 +615,7 @@ def evaluate_selectors(element, case, ez_selectors):
     CIME.core.exceptions.CIMEError: ERROR: Unrecognized value for 'action' attribute
       param name  : a
       action value: prepend
-      valid values: append, remove
+      valid values: append, remove, delete
     <BLANKLINE>
     >>> bad_act = ET.fromstring('<n><a type="integer">1</a><a grid="ne4ne4" action="append">3</a></n>')
     >>> evaluate_selectors(bad_act,case,selectors_good)
@@ -558,6 +628,69 @@ def evaluate_selectors(element, case, ez_selectors):
     Traceback (most recent call last):
     CIME.core.exceptions.CIMEError: ERROR: The 'append' action for 'a' requires a previously selected value to modify
      Selector element attributes: {'type': 'array(integer)', 'action': 'append'}
+    >>> ############## ARRAY ACTIONS IN OPEN NODES (type from leaf_type) #####################
+    >>> d = ET.fromstring('<n open="true" leaf_type="array(real)"><a>1</a><a grid="ne4ne4" action="append">2</a><b>1,2</b><b nlev="128" action="remove">2</b></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    >>> [(c.tag,c.text) for c in d]
+    [('a', '1,2'), ('b', '1')]
+    >>> d = ET.fromstring('<n open="true" leaf_type="real"><a>1</a><a grid="ne4ne4" action="append">2</a></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    Traceback (most recent call last):
+    CIME.core.exceptions.CIMEError: ERROR: The 'action' metadata attribute is only supported for entries of array type
+     param name: a
+     param type: real
+    >>> ############## DELETE ACTION (leaves of open nodes) #####################
+    >>> hdr = '<n open="true" leaf_type="array(real)">'
+    >>> d = ET.fromstring(hdr + '<a>1</a><b>2</b><a grid="ne4ne4" action="delete"/></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    >>> [c.tag for c in d]
+    ['b']
+    >>> ###### Selectors are all required to match (here, nlev=128 does not)
+    >>> d = ET.fromstring(hdr + '<a>1</a><b>2</b><a grid="ne4ne4" nlev="64" action="delete"/></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    >>> [(c.tag,c.text) for c in d]
+    [('a', '1'), ('b', '2')]
+    >>> d = ET.fromstring(hdr + '<a>1</a><b>2</b><a grid="ne4ne4" nlev="128" action="delete"/></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    >>> [(c.tag,c.text) for c in d]
+    [('b', '2')]
+    >>> ###### Elements are applied in order: a later match selects a new value
+    >>> d = ET.fromstring(hdr + '<a>1</a><a grid="ne4ne4" action="delete"/><a nlev="128">3</a><a nlev="64">4</a></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    >>> [(c.tag,c.text) for c in d]
+    [('a', '3')]
+    >>> ###### Leaf with only selector-specific elements
+    >>> d = ET.fromstring(hdr + '<a grid="ne4ne4">1</a><a nlev="128" action="delete"/></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    >>> len(d)
+    0
+    >>> ###### Negated selectors can be used too
+    >>> d = ET.fromstring(hdr + '<a>1</a><a grid="!ne30ne30" action="delete"/></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    >>> len(d)
+    0
+    >>> ###### Errors
+    >>> evaluate_selectors(ET.fromstring('<n><a>1</a><a grid="ne4ne4" action="delete"/></n>'),case,selectors_good)
+    Traceback (most recent call last):
+    CIME.core.exceptions.CIMEError: ERROR: The 'delete' action for 'a' is only supported for leaves of open nodes
+     parent node: n
+    >>> evaluate_selectors(ET.fromstring(hdr + '<a>1</a><a action="delete"/></n>'),case,selectors_good)
+    Traceback (most recent call last):
+    CIME.core.exceptions.CIMEError: ERROR: The 'delete' action for 'a' requires at least one selector
+     (otherwise, it would delete the leaf unconditionally)
+    >>> evaluate_selectors(ET.fromstring(hdr + '<a>1</a><a grid="ne4ne4" action="delete">2</a></n>'),case,selectors_good)
+    Traceback (most recent call last):
+    CIME.core.exceptions.CIMEError: ERROR: The 'delete' action for 'a' does not accept a value
+     value found: 2
+    >>> evaluate_selectors(ET.fromstring(hdr + '<a grid="ne4ne4" action="delete"/></n>'),case,selectors_good)
+    Traceback (most recent call last):
+    CIME.core.exceptions.CIMEError: ERROR: The 'delete' action for 'a' requires a previously selected value to delete
+     Selector element attributes: {'grid': 'ne4ne4', 'action': 'delete'}
+    >>> ###### Deleting a leaf that is only present in other grids is ok (nothing to delete, and no match)
+    >>> d = ET.fromstring(hdr + '<a>1</a><a grid="ne30ne30" action="delete"/></n>')
+    >>> evaluate_selectors(d,case,selectors_good)
+    >>> [(c.tag,c.text) for c in d]
+    [('a', '1')]
     >>> ############## BAD SELECTOR DEFINITION #####################
     >>> xml_sel_bad1 = '''
     ... <selectors_xml>
@@ -623,10 +756,9 @@ def evaluate_selectors(element, case, ez_selectors):
     children_to_remove = []
     child_type  = {} # map elme name to its type (since only first entry may have type specified)
     for child in element:
-        # Note: in our system, an XML element is either a "node" (has children)
-        # or a "leaf" (has a value).
-        has_children = len(child) > 0
-        if has_children:
+        # Note: in our system, an XML element is either a "node" (has children,
+        # or is marked as open) or a "leaf" (has a value).
+        if not is_leaf(child):
             evaluate_selectors(child, case, ez_selectors)
         else:
             child_name = child.tag
@@ -634,11 +766,25 @@ def evaluate_selectors(element, case, ez_selectors):
             child_val = child.text
             selectors = child.attrib
 
+            # Leaves of open nodes get their type from the node (if they don't set it)
             if child_name not in child_type:
-                child_type[child_name] = selectors["type"] if "type" in selectors.keys() else "unset"
+                child_type[child_name] = selectors["type"] if "type" in selectors.keys() \
+                                         else element.attrib.get("leaf_type","unset")
 
             action = selectors.get("action")
-            if action is not None:
+            if action=="delete":
+                # Delete the whole leaf (not just some of its values), which makes sense only
+                # for leaves of open nodes, where the set of leaves is not fixed.
+                expect (is_open_node(element),
+                        f"The 'delete' action for '{child_name}' is only supported for leaves of open nodes\n"
+                        f" parent node: {element.tag}")
+                expect (any(not is_metadata_attrib(k) for k in selectors),
+                        f"The 'delete' action for '{child_name}' requires at least one selector\n"
+                        " (otherwise, it would delete the leaf unconditionally)")
+                expect (not child_val,
+                        f"The 'delete' action for '{child_name}' does not accept a value\n"
+                        f" value found: {child_val}")
+            elif action is not None:
                 expect (child_type[child_name].startswith("array"),
                         "The 'action' metadata attribute is only supported for entries of array type\n"
                         f" param name: {child_name}\n"
@@ -647,12 +793,12 @@ def evaluate_selectors(element, case, ez_selectors):
                         "Unrecognized value for 'action' attribute\n"
                         f"  param name  : {child_name}\n"
                         f"  action value: {action}\n"
-                        "  valid values: append, remove\n")
+                        "  valid values: append, remove, delete\n")
             if selectors:
                 all_match = True
                 for sel_name, sel_value in selectors.items():
                     # Metadata attributes are used only when it's time to generate the input files
-                    if sel_name in METADATA_ATTRIBS:
+                    if is_metadata_attrib(sel_name):
                         if sel_name=="type" and child_name in selected_child.keys():
                             if "type" in selected_child[child_name].attrib:
                                 expect (sel_value==selected_child[child_name].attrib["type"],
@@ -666,7 +812,16 @@ def evaluate_selectors(element, case, ez_selectors):
                         break
 
                 if all_match:
-                    if child_name in selected_child.keys():
+                    if action=="delete":
+                        expect (child_name in selected_child.keys(),
+                                f"The 'delete' action for '{child_name}' requires a previously selected value to delete\n"
+                                f" Selector element attributes: {dict(child.attrib)}")
+                        # Remove both the previously selected leaf and this one. Later elements
+                        # with the same name that match are still selected (as if this was the first).
+                        children_to_remove.append(selected_child.pop(child_name))
+                        children_to_remove.append(child)
+
+                    elif child_name in selected_child.keys():
                         orig_child = selected_child[child_name]
                         # Compute new_text before modifying child's attributes below.
                         # We replace orig_child with child (rather than updating orig_child
@@ -722,10 +877,9 @@ def expand_cime_vars(element, case):
     """
 
     for child in element:
-        # Note: in our system, an XML element is either a "node" (has children)
-        # or a "leaf" (has a value).
-        has_children = len(child) > 0
-        if has_children:
+        # Note: in our system, an XML element is either a "node" (has children,
+        # or is marked as open) or a "leaf" (has a value).
+        if not is_leaf(child):
             expand_cime_vars(child, case)
         else:
             child.text = do_cime_vars(child.text, case)
@@ -881,6 +1035,49 @@ def _create_raw_xml_file_impl(case, xml, filepath=None):
         'enable_precondition_checks': True,
         'number_of_subcycles': 1,
         'prop2': 'one'}
+    >>> ############## OPEN NODES #####################
+    >>> case = MockCase({'ATM_GRID':'ne4ne4'})
+    >>> xml = '''
+    ... <namelist_defaults>
+    ...     <selectors>
+    ...         <selector name='grid' case_env='ATM_GRID'/>
+    ...     </selectors>
+    ...     <generated_files/>
+    ...     <atmosphere_processes_defaults>
+    ...       <atm_proc_group>
+    ...         <atm_procs_list type="array(string)"/>
+    ...       </atm_proc_group>
+    ...       <eamxx inherit="atm_proc_group">
+    ...         <atm_procs_list>P1</atm_procs_list>
+    ...       </eamxx>
+    ...       <P1>
+    ...         <prop1>hi</prop1>
+    ...         <consts open="true" leaf_type="array(real)">
+    ...           <f1>1</f1>
+    ...           <f2>2</f2>
+    ...           <f2 grid="ne4ne4">3,4</f2>
+    ...           <f3 grid="ne30ne30">5</f3>
+    ...         </consts>
+    ...         <empty_consts open="true" leaf_type="array(real)"/>
+    ...       </P1>
+    ...     </atmosphere_processes_defaults>
+    ... </namelist_defaults>
+    ... '''
+    >>> generated = _create_raw_xml_file_impl(case,ET.fromstring(xml))
+    >>> check_all_values(generated)
+    >>> consts = find_node(generated,'consts')
+    >>> [(c.tag,c.text,c.attrib['type']) for c in consts]
+    [('f1', '1', 'array(real)'), ('f2', '3,4', 'array(real)')]
+    >>> pp.pprint(convert_to_dict(get_child(generated,'eamxx')))
+    {   'P1': {   'consts': {'f1': [1.0], 'f2': [3.0, 4.0]},
+                  'empty_consts': {},
+                  'prop1': 'hi'},
+        'atm_procs_list': ['P1']}
+    >>> ############## OPEN NODES: bad definitions #####################
+    >>> bad = ET.fromstring('<n><selectors/><generated_files/><atmosphere_processes_defaults><eamxx><atm_procs_list>P1</atm_procs_list></eamxx><P1><c open="true"/></P1></atmosphere_processes_defaults></n>')
+    >>> _create_raw_xml_file_impl(case,bad)
+    Traceback (most recent call last):
+    CIME.core.exceptions.CIMEError: ERROR: Open node 'c' must specify the 'leaf_type' attribute
     """
 
     # 0. Remove internal sections, that are not to appear in the
@@ -894,6 +1091,7 @@ def _create_raw_xml_file_impl(case, xml, filepath=None):
         evaluate_selectors(xml, case, selectors)
         resolve_all_inheritances(xml)
         expand_cime_vars(xml,case)
+        apply_leaf_attribs(xml)
 
         # Generate default atm process list for this COMPSET (i.e., NO atmchanges considered yet)
         atm_procs_defaults = get_child(xml,"atmosphere_processes_defaults",remove=True)
@@ -995,8 +1193,7 @@ def convert_to_dict(element):
     for child in element:
         child_name = child.tag.replace("__", " ")
 
-        has_children = len(child) > 0
-        if has_children:
+        if not is_leaf(child):
             result[child_name] = convert_to_dict(child)
         else:
             child_val = child.text

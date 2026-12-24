@@ -189,6 +189,7 @@ namespace Kokkos {
   KOKKOS_CODI_MATH(atan);
   KOKKOS_CODI_MATH(log);
   KOKKOS_CODI_MATH(log10);
+  KOKKOS_CODI_MATH(log2);
   KOKKOS_CODI_MATH(erf);
   KOKKOS_CODI_MATH(erfc);
 #undef KOKKOS_CODI_MATH
@@ -209,6 +210,7 @@ namespace Kokkos {
   KOKKOS_CODI_MATH2(fmax, fmax);
   KOKKOS_CODI_MATH2(fmin, fmin);
   KOKKOS_CODI_MATH2(pow, pow);
+  KOKKOS_CODI_MATH2(atan2, atan2);
 #undef KOKKOS_CODI_MATH2
 
   // max/min with mixed arguments (passive literal, active Real, CoDiPack
@@ -301,6 +303,12 @@ struct MpiTypes {
        std::is_same_v<OMEGA::Real, float> ? MPI_FLOAT : MPI_DOUBLE;
 };
 inline MpiTypes *mpiTypes;
+#endif
+
+#if defined(KOKKOS_COMPILER_NVCC) || defined(KOKKOS_COMPILER_NVHPC)
+// nvc++/cudafe++ fail to resolve OMEGA::operator""_Real inside some extended
+// device lambdas, so we bring it into the global namespace for now.
+using OMEGA::operator""_Real;
 #endif
 
 //===----------------------------------------------------------------------===//

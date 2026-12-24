@@ -10,6 +10,8 @@
 //
 //===--------------------------------------------------------------------------------------===//
 
+#include "MathUtils.h"
+
 namespace OMEGA {
 
 using TeamPolicy      = Kokkos::TeamPolicy<ExecSpace>;
@@ -23,6 +25,13 @@ using ScratchArray1D =
 
 using ScratchArray1DReal = ScratchArray1D<Real>;
 using ScratchArray1DI4   = ScratchArray1D<I4>;
+
+template <class T>
+using ScratchArray2D =
+    Kokkos::View<T **, ScratchMemSpace, Kokkos::MemoryUnmanaged>;
+
+using ScratchArray2DReal = ScratchArray2D<Real>;
+using ScratchArray2DI4   = ScratchArray2D<I4>;
 
 /// team_size for hierarchical parallelism
 #ifdef OMEGA_TARGET_DEVICE
@@ -255,7 +264,7 @@ struct Range {
 
    // Clamp Last to ensure zero iterations if First > Last.
    KOKKOS_FUNCTION Range(int First, int Last)
-       : First(First), Last(Kokkos::max(Last, First - 1)) {}
+       : First(First), Last(Math::max(Last, First - 1)) {}
 };
 
 // parallelForInner
@@ -350,6 +359,11 @@ KOKKOS_FUNCTION void parallelSearchInner(const TeamMember &Team, int UpperBound,
                                          F &&Functor, int &Idx) {
    parallelSearchInner(Team, Range{0, UpperBound - 1}, std::forward<F>(Functor),
                        Idx);
+}
+
+template <class F>
+KOKKOS_FUNCTION void singleInner(const TeamMember &Team, F &&Functor) {
+   Kokkos::single(Kokkos::PerTeam(Team), std::forward<F>(Functor));
 }
 
 } // end namespace OMEGA

@@ -15,6 +15,7 @@
 #include "Field.h"
 #include "IO.h"
 #include "Logging.h"
+#include "MathUtils.h"
 #include "OmegaKokkos.h"
 #include "TimeMgr.h"
 #include <algorithm>
@@ -904,9 +905,9 @@ void IOStream::computeDecomp(
                   I4 IGlob = (DimOffsets[4])(I);
                   if (IGlob < 0)
                      continue;
-                  int Add = I * StrideLoc[4] + J * StrideLoc[3] +
-                            K * StrideLoc[2] + M * StrideLoc[1] +
-                            N * StrideLoc[0];
+                  int Add     = I * StrideLoc[4] + J * StrideLoc[3] +
+                                K * StrideLoc[2] + M * StrideLoc[1] +
+                                N * StrideLoc[0];
                   Offset[Add] = IGlob * StrideGlob[4] + JGlob * StrideGlob[3] +
                                 KGlob * StrideGlob[2] + MGlob * StrideGlob[1] +
                                 NGlob * StrideGlob[0];
@@ -1164,7 +1165,7 @@ void IOStream::writeFieldData(
    // get the relevant size information
    int MyDecompID;
    int LocSize;
-   int NDimsTmp = std::max(NDims, 1);
+   int NDimsTmp = Math::max(NDims, 1);
    std::vector<int> DimLengths(NDimsTmp);
    if (IsDistributed) {
       computeDecomp(FieldPtr, MyDecompID, LocSize, DimLengths);
@@ -1330,7 +1331,7 @@ Error IOStream::readFieldData(
    // get the relevant size information
    int DecompID;
    int LocSize;
-   int NDimsTmp = std::max(NDims, 1);
+   int NDimsTmp = Math::max(NDims, 1);
    std::vector<int> DimLengths(NDimsTmp);
    if (IsDistributed) {
       computeDecomp(FieldPtr, DecompID, LocSize, DimLengths);
@@ -1757,7 +1758,7 @@ void IOStream::writeStream(
                                    TmpID, IFrame, &TmpDimLengths);
                CHECK_ERROR_ABORT(Err, "Error reading frame time in {}",
                                  OutFileName);
-               if (std::abs(ElapsedTimeR8 - FrameTime) < 1.e-5) { // overwrite
+               if (Math::abs(ElapsedTimeR8 - FrameTime) < 1.e-5) { // overwrite
                   Frame = IFrame;
                   break;
                } else if (ElapsedTimeR8 > FrameTime) { // move to next frame
@@ -2007,6 +2008,7 @@ IO::IODataType IOStream::getFieldIOType(
 //    $h = hour    part of simulation time stamp
 //    $m = minute  part of simulation time stamp
 //    $s = seconds part of simulation time stamp
+//    $S = seconds since start of day (0-86399); not a part of time stamp
 std::string IOStream::buildFilename(
     const std::string &FilenameTemplate, // [in] template string for name
     const TimeInstant &FileTime          // [in] sim time to use for filename
@@ -2050,13 +2052,16 @@ std::string IOStream::buildFilename(
    I8 ISecD;
    FileTime.get(IYear, IMonth, IDay, IHour, IMin, ISecW, ISecN, ISecD);
 
+   I8 ISecDay = IHour * SECONDS_PER_HOUR + IMin * SECONDS_PER_MINUTE + ISecW;
+
    // Convert these to strings (will pad with zeros if needed later)
-   std::string SYear  = std::to_string(IYear);
-   std::string SMonth = std::to_string(IMonth);
-   std::string SDay   = std::to_string(IDay);
-   std::string SHour  = std::to_string(IHour);
-   std::string SMin   = std::to_string(IMin);
-   std::string SSec   = std::to_string(ISecW);
+   std::string SYear   = std::to_string(IYear);
+   std::string SMonth  = std::to_string(IMonth);
+   std::string SDay    = std::to_string(IDay);
+   std::string SHour   = std::to_string(IHour);
+   std::string SMin    = std::to_string(IMin);
+   std::string SSec    = std::to_string(ISecW);
+   std::string SSecDay = std::to_string(ISecDay);
 
    // Now check for the $SimTime token and replace with a sim time string
    Pos = Outfile.find("$SimTime");
@@ -2070,7 +2075,7 @@ std::string IOStream::buildFilename(
       // Convert the SimTime to a string
       int YearLength         = SYear.length();
       int MinWidth           = 4;
-      int YearWidth          = std::max(YearLength, MinWidth);
+      int YearWidth          = Math::max(YearLength, MinWidth);
       std::string SimTimeStr = FileTime.getString(YearWidth, 0, "_");
       Outfile.replace(Pos, 8, SimTimeStr);
    }
@@ -2142,6 +2147,15 @@ std::string IOStream::buildFilename(
       Outfile.replace(Pos, 2, SSec);
    }
 
+   // Seconds of day is requested, pad to 5 digits and insert into filename
+   if ((Pos = Outfile.find("$S")) != std::string::npos) {
+      SLength = SSecDay.length();
+      if (SLength < 5) {
+         NPad = 5 - SLength;
+         SSecDay.insert(0, NPad, '0');
+      }
+      Outfile.replace(Pos, 2, SSecDay);
+   }
    // Suffix should be added by PIO
 
    return Outfile;

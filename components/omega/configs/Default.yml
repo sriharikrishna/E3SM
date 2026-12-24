@@ -15,12 +15,14 @@ Omega:
     ModeSplitShare:
       BtrTimeStepper: Predictor-Corrector
       BtrTimeStep: 0000_00:00:20
+      BarotropicHaloWidth: Auto
       NTimeStepIteration: 2
       NBclCoriolisIteration: 2
       ReinitSplitVelocity: false
   Decomp:
     HaloWidth: 3
     DecompMethod: MetisKWay
+    ReorderMethod: RCM
   IO:
     IOTasks:  1
     IOStride: 1
@@ -49,7 +51,15 @@ Omega:
     TracersToRestore: [Temperature, Salinity]
     PistonVelocity: 1.585e-5
   PressureGrad:
-    PressureGradType: Centered
+    # Centered | FiniteVolume
+    PressureGradType: FiniteVolume
+    # The remaining options apply to the FiniteVolume scheme only
+    # edge stencil width; only 2 (two-cell) is implemented
+    HorzOrder: 2
+    # reconstruction in pressure; only 'linear' is implemented
+    VerticalReconstruction: linear
+    # quadrature points per edge layer; an accuracy setting only
+    QuadraturePoints: 2
   Tendencies:
     ThicknessFluxTendencyEnable: true
     PVTendencyEnable: true
@@ -76,6 +86,9 @@ Omega:
       NearIrCoeff: 2.86
       BlueFraction: 0.21
       RedFraction: 0.21
+    RiverRunoffVerticalSpreading:
+      Enable: false
+      AttenuationDepth: 10.0
     TracerHorzAdvTendencyEnable: true
     TracerDiffTendencyEnable: true
     EddyDiff2: 10.0
@@ -92,6 +105,8 @@ Omega:
     TracerVertMixTendencyEnable: true
     KPPNonLocalTracerFluxTendencyEnable: true
     KPPNonLocalTracerDiagnosticsEnable: false
+  HorzMesh:
+    MeshScalingEnable: true
   ManufacturedSolution:
     WavelengthX: 5.0e6
     WavelengthY: 4.33013e6
@@ -110,7 +125,7 @@ Omega:
     LayerMassFracMax: 0.1
     Phi: 0.75
     DepthLimit: -1.0
-    ConservationCheck: true
+    ConservationCheck: false
   Submeso:
     Enable: false
     Tau: 172800.0
@@ -134,7 +149,7 @@ Omega:
     KPP:
       Enable: true
       UseOSBLSmoothing: true
-      UseLangmuirTurbulence: true
+      UseLangmuirTurbulence: false
       CriticalBulkRichardsonNumber: 0.25
       SurfaceLayerExtent: 0.1
       # SimpleShapes or MatchBoth
@@ -144,7 +159,11 @@ Omega:
       IceFractionThresholdForLangmuir: 0.05
       IceFractionThresholdForMinimumOSBL: 0.15
       MinimumOSBLUnderSeaIce: 5.0
+      SurfaceBuoyancyDepth: 1.0
       DebugDiagnostics: false
+  RayleighDamping:
+    Enable: false
+    DampingCoeff: 1.0e-4
   IOStreams:
     HorzMeshIn:
       UsePointerFile: false
@@ -218,7 +237,7 @@ Omega:
     RestartWrite:
       UsePointerFile: true
       PointerFilename: ocn.pointer
-      Filename: ocn.restart.$Y-$M-$D_$h.$m.$s
+      Filename: restart.$Y-$M-$D_$h.$m.$s.nc
       Mode: write
       IfExists: replace
       Precision: double
@@ -229,7 +248,7 @@ Omega:
         - Restart
     History:
       UsePointerFile: false
-      Filename: ocn.hist.$Y-$M-$D_$h.$m.$s
+      Filename: history.$Y-$M.nc
       Mode: write
       IfExists: replace
       Precision: double
@@ -240,27 +259,16 @@ Omega:
         - Tracers
         - State
         - SshCell
-    FrazilOutput:
-      UsePointerFile: false
-      Filename: ocn.frazil.$Y-$M-$D_$h.$m.$s
-      Mode: write
-      IfExists: append
-      Precision: double
-      Freq: 600
-      FreqUnits: Never
-      FileFreq: 1
-      FileFreqUnits: days
-      UseStartEnd: false
-      Contents:
-        - Frazil
+        - GeomZMid
+        - GeomZInterface
     Highfreq:
       UsePointerFile: false
-      Filename: ocn.hifreq.$Y-$M
+      Filename: highfreq.$Y-$M.nc
       Mode: write
       IfExists: append
       Precision: single
       Freq: 10
-      FreqUnits: days
+      FreqUnits: Never
       FileFreq: 1
       FileFreqUnits: months
       UseStartEnd: true
@@ -269,20 +277,26 @@ Omega:
       Contents:
         - Tracers
   Analysis:
+    # Each group below unless otherwise noted supports two output modes:
+    #   ReductionPeriod - time-averaged output over a window (reduction)
+    #   SnapshotPeriod  - instantaneous snapshots at a fixed cadence
+    # Either or both may be used; an empty list ([]) disables that mode.
+    # SamplingInterval (reductions only) sets the accumulation cadence
+    # as "<n>steps", "<n>perPeriod", or a TimeInterval (e.g. 6Hours).
+    # The default "dt" means the accumulation occurs every timestep.
     GlobalStats:
       Enable: false
       # Global Statistics (GlobalStats) analysis group
       # Computes spatial reduction statistics (Mean, Min, Max, StdDev)
-      # for a set of ocean fields. Supports temporal reduction (time-averaged
-      # output over a window) and instantaneous snapshots (discrete sampling).
-      Fields: [NormalVelocity, PseudoThickness, Temperature, Salinity]
+      # for a set of ocean fields.
+      Fields: [NormalVelocity, PseudoThickness, Temperature, Salinity,
+          KineticEnergyCell, SshCell]
                                 # List of field names to compute statistics for
       SpatialStats: [Max, Min, Mean, StdDev]
                                 # Spatial statistics to compute (one per field)
-      ReductionPeriod: [1Day, 1Month]
-                                # Temporal reduction periods (time-averaged stats)
-      SnapshotPeriod: [6Hours]
-                                # Instantaneous snapshot output intervals
+      ReductionPeriod: []       # Temporal reduction periods
+      SamplingInterval: dt      # Accumulation cadence of the reductions
+      SnapshotPeriod: [1Day]    # Instantaneous snapshot output intervals
       Filename: global.stats.$Y.nc
       Stream:
         FileFreq: 1
@@ -299,25 +313,35 @@ Omega:
                                 # NOTE: Region masks not yet implemented
       Transects: []             # List of transect names for transect-based MOC
                                 # NOTE: Transect masks not yet implemented
-      ReductionPeriod: [1Month]       # Temporal reduction periods
-      SnapshotPeriod: []  # Instantaneous output periods
-      Filename: moc.$Y.nc
+      ReductionPeriod: [1Month] # Temporal reduction periods
+      SamplingInterval: dt      # Accumulation cadence of the reductions
+      SnapshotPeriod: []        # Instantaneous output periods
+      Filename: moc.$Y-$M.nc
       Stream:
         FileFreq: 1
         FileFreqUnits: months
     MonthlyAverages:
       Enable: false
       # Monthly Averages (MonthlyAverages) analysis group
-      # Computes time averages of the requested global fields. Each field is
-      # averaged over a temporal window. The averaging period defaults to one
-      # month but can be overridden with the optional ReductionPeriod parameter.
+      # Reduction-only: computes time averages of the requested global fields
+      # (SnapshotPeriod is discarded if set). Each field is averaged over a
+      # temporal window. The averaging period defaults to one month but can be
+      # overridden with the optional ReductionPeriod parameter.
       # Output is written to the stream MonthlyAverages_<Period>TimeStats
       # (e.g., MonthlyAverages_1MonthTimeStats).
-      Fields: [Temperature, Salinity, NormalVelocity, PseudoThickness]
+      # With Mass weighting, fields on layers are weighted by layer mass and
+      # NormalVelocity by FluxPseudoThickEdge, so the mean transport is the
+      # mean NormalVelocity times the mean FluxPseudoThickEdge. Fields that
+      # are already per unit area (e.g. PseudoThickness), horizontal fields
+      # and interface fields get the plain mean.
+      Fields: [Temperature, Salinity, PseudoThickness, SpecVol, GeomZMid,
+          GeomZInterface, SshCell, NormalVelocity, FluxPseudoThickEdge,
+          KineticEnergyCell]
                                 # List of global fields to average
-      ReductionPeriod: [1Month]
-                                # Optional; averaging period(s), defaults to [1Month]
-      Filename: monthly.averages.$Y.nc
+      ReductionPeriod: [1Month] # Optional; averaging period(s)
+      SamplingInterval: dt      # Accumulation cadence of the reductions
+      Weighting: Mass           # Mass (weight by layer mass) or None
+      Filename: monthly.averages.$Y-$M.nc
       Stream:
         FileFreq: 1
-        FileFreqUnits: years
+        FileFreqUnits: months

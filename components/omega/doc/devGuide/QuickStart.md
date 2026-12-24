@@ -45,22 +45,24 @@ To sync your local clone with all the remotes, run:
 git fetch --all -p
 ```
 
-### Create a conda environment
+### Create a development environment
 
-If you do not have conda set up in your own space yet, follow
-{ref}`omega-dev-install-miniforge3` for instructions on how to install it.
+If you do not have [pixi](https://pixi.sh) installed yet, follow
+{ref}`omega-dev-install-pixi`. On an HPC machine, also follow
+{ref}`omega-dev-pixi-cache` before creating any environments, so pixi does not
+fill your home quota.
 
-
-Activate the `base` conda environment.  Go to the base of the Omega branch you
-plan to develop and create a conda environment for
-linting your code and building the documentation:
+Go to the base of the Omega branch you plan to develop, then create and
+activate the environment for linting your code and building the documentation:
 ```sh
 cd components/omega/
-conda create -n omega_dev --file dev-conda.txt
-conda activate omega_dev
+pixi shell
 ```
-(You can reuse `omega_dev` for other branches as long as `dev-conda.txt` has
-not changed between branches.)
+(`pixi shell` creates the environment the first time. Type `exit` to leave
+the shell.)
+
+If you cannot use pixi, see {ref}`omega-dev-conda-env` for how to create a
+conda environment instead.
 
 The first time you set up the environment, you need to initiate `pre-commit`:
 ```sh
@@ -87,13 +89,21 @@ Omega. Instead, rely on Polaris auto-build during `polaris setup` or
 - Building E3SM components:
     <https://docs.e3sm.org/polaris/main/developers_guide/quick_start.html#building-e3sm-components>
 
-For Omega development, you are expected to validate changes with the Polaris
-`omega_pr` suite before non-trivial PRs (see {ref}`omega-dev-testing`):
+For Omega development, testing comprises two equally important pillars:
+standalone testing and coupled testing. Testing must be performed on at least
+one CPU and one GPU machine/compiler combination, covering both standalone
+testing (the Polaris `omega_pr` regression suite and CTests) and coupled testing
+(targeted CIME tests such as `ERS` and `PEM`; see {ref}`omega-dev-testing`):
 
 - `omega_pr` suite:
     <https://docs.e3sm.org/polaris/main/users_guide/ocean/suites.html#omega-pr-suite>
+- Coupled CIME tests:
+    see {ref}`omega-dev-cime-testing` (and the test catalog in [`cime_config/tests.py`](https://github.com/E3SM-Project/Omega/blob/develop/cime_config/tests.py))
 
-Both Polaris-based and standalone/manual workflows are supported.
+Both Polaris-based standalone workflows and CIME coupled workflows are supported.
+To build and test Omega as part of a coupled E3SM simulation or run CIME
+system tests, see {ref}`omega-dev-cime-testing`. Remember to source the machine's
+{ref}`CIME environment <omega-cime-env>` before running CIME commands.
 
 (omega-dev-quick-start-ctest-util)=
 
@@ -188,36 +198,34 @@ log file located at `$BUILD_DIR/Testing/Temporary/LastTest.log`.
 The following table shows locations for Metis and Parmetis libraries on
 supported E3SM machines. The pattern is:
 ```
-<polaris_base>/<machine>/spack/dev_polaris_1.0.0/var/spack/environments/spack_env_<compiler>_<mpi>/.spack-env/view
+<polaris_base>/<machine>/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_<compiler>_<mpi>/.spack-env/view
 ```
 
 ```{eval-rst}
 +--------------+------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
 | Machine      | Compiler         | Parmetis path                                                                                                                                                               |
 +==============+==================+=============================================================================================================================================================================+
-| aurora       | oneapi-ifx       | /lus/flare/projects/E3SM_Dec/soft/polaris/aurora/spack/dev_polaris_1.0.0/var/spack/environments/spack_env_oneapi-ifx_mpich/.spack-env/view                                  |
+| aurora       | intel            | /lus/flare/projects/E3SM_Dec/soft/polaris/aurora/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_intel_mpich/.spack-env/view                                       |
+|              +------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
+|              | intelgpu         | /lus/flare/projects/E3SM_Dec/soft/polaris/aurora/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_intelgpu_mpich/.spack-env/view                                    |
 +--------------+------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-| chrysalis    | intel            | /lcrc/soft/climate/polaris/chrysalis/spack/dev_polaris_1.0.0/var/spack/environments/spack_env_intel_openmpi/.spack-env/view                                                 |
+| chrysalis    | intel            | /lcrc/soft/climate/polaris/chrysalis/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_intel_openmpi/.spack-env/view                                                 |
 |              +------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|              | gnu              | /lcrc/soft/climate/polaris/chrysalis/spack/dev_polaris_1.0.0/var/spack/environments/spack_env_gnu_openmpi/.spack-env/view                                                   |
+|              | gnu              | /lcrc/soft/climate/polaris/chrysalis/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_gnu_openmpi/.spack-env/view                                                   |
 +--------------+------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-| frontier     | craygnu          | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_0_10_0_craygnu_mpich/var/spack/environments/dev_polaris_0_10_0_craygnu_mpich/.spack-env/view                   |
+| frontier     | craygnu          | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_craygnu_mpich/.spack-env/view                                           |
 |              +------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|              | craygnu-mphipcc  | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_0_10_0_craygnu-mphipcc_mpich/var/spack/environments/dev_polaris_0_10_0_craygnu-mphipcc_mpich/.spack-env/view   |
+|              | craygnu-mphipcc  | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_craygnu_mpich/.spack-env/view                                           |
 |              +------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|              | craycray         | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_0_10_0_craycray_mpich/var/spack/environments/dev_polaris_0_10_0_craycray_mpich/.spack-env/view                 |
+|              | craycray         | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_craycray_mpich/.spack-env/view                                          |
 |              +------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|              | craycray-mphipcc | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_0_10_0_craycray-mphipcc_mpich/var/spack/environments/dev_polaris_0_10_0_craycray-mphipcc_mpich/.spack-env/view |
-+              +------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|              | crayamd          | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_0_10_0_crayamd_mpich/var/spack/environments/dev_polaris_0_10_0_crayamd_mpich/.spack-env/view                   |
-|              +------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|              | crayamd-mphipcc  | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_0_10_0_crayamd-mphipcc_mpich/var/spack/environments/dev_polaris_0_10_0_crayamd-mphipcc_mpich/.spack-env/view   |
+|              | craycray-mphipcc | /ccs/proj/cli115/software/polaris/frontier/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_craycray_mpich/.spack-env/view                                          |
 +--------------+------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-| pm-cpu       | gnu              | /global/cfs/cdirs/e3sm/software/polaris/pm-cpu/spack/dev_polaris_1.0.0/var/spack/environments/spack_env_gnu_mpich/.spack-env/view                                           |
+| pm-cpu       | gnu              | /global/cfs/cdirs/e3sm/software/polaris/pm-cpu/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_gnu_mpich/.spack-env/view                                           |
 |              +------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-|              | intel            | /global/cfs/cdirs/e3sm/software/polaris/pm-cpu/spack/dev_polaris_1.0.0/var/spack/environments/spack_env_intel_mpich/.spack-env/view                                         |
+|              | intel            | /global/cfs/cdirs/e3sm/software/polaris/pm-cpu/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_intel_mpich/.spack-env/view                                         |
 +--------------+------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
-| pm-gpu       | gnugpu           | /global/cfs/cdirs/e3sm/software/polaris/pm-gpu/spack/dev_polaris_1.0.0/var/spack/environments/spack_env_gnugpu_mpich/.spack-env/view                                        |
+| pm-gpu       | gnugpu           | /global/cfs/cdirs/e3sm/software/polaris/pm-gpu/spack/dev_polaris_1.3.0/var/spack/environments/spack_env_gnugpu_mpich/.spack-env/view                                        |
 +--------------+------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------+
 ```
 

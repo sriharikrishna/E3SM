@@ -16,6 +16,30 @@
 
 namespace OMEGA {
 
+// Checks if two decompositions match up to given numbers of elements
+static bool decompsMatch(const Decomp *Decomp1, const Decomp *Decomp2,
+                         int NCells, int NEdges, int NVertices) {
+   for (int ICell = 0; ICell < NCells; ++ICell) {
+      if (Decomp1->CellIDH(ICell) != Decomp2->CellIDH(ICell)) {
+         return false;
+      }
+   }
+
+   for (int IEdge = 0; IEdge < NEdges; ++IEdge) {
+      if (Decomp1->EdgeIDH(IEdge) != Decomp2->EdgeIDH(IEdge)) {
+         return false;
+      }
+   }
+
+   for (int IVertex = 0; IVertex < NVertices; ++IVertex) {
+      if (Decomp1->VertexIDH(IVertex) != Decomp2->VertexIDH(IVertex)) {
+         return false;
+      }
+   }
+
+   return true;
+}
+
 //------------------------------------------------------------------------------
 SplitExplicitRK2Stepper::SplitExplicitRK2Stepper(
     const std::string &InName,              // [in] name of time stepper
@@ -30,7 +54,10 @@ SplitExplicitRK2Stepper::SplitExplicitRK2Stepper(
     : TimeStepper(InName, InType, 2, InTimeStep, InStartType, InStartTime,
                   InStopType, InStopTime, InDuration),
       SEConfig(SplitExplicitInit::readConfigOptions(
-          InTimeStep, InType == TimeStepperType::UnsplitRK2)) {}
+          InTimeStep, InType == TimeStepperType::UnsplitRK2)) {
+
+   FirstProjFactor = 1;
+}
 
 bool SplitExplicitRK2Stepper::isSplit() const { return true; }
 
@@ -56,10 +83,47 @@ void SplitExplicitRK2Stepper::finalizeInit() {
        SplitExplicitBarotropicStepperType::PredictorCorrector)
       LOG_CRITICAL("Invalid split-explicit barotropic time stepper");
 
-   SplitExplicitInit::allocateScratch(SEScratch, Mesh, VCoord, Name);
+   auto *DefMachEnv = MachEnv::getDefault();
+   auto *DefDecomp  = Decomp::getDefault();
 
-   BarotropicPCStepper.init(AuxState, &SEScratch, &SEConfig, Mesh, MeshHalo,
-                            VCoord);
+   const I4 BarotropicHaloWidth = SEConfig.BarotropicHaloWidth;
+   // Reuse the default decomposition and halo when their widths match.
+   if (BarotropicHaloWidth == DefDecomp->HaloWidth) {
+      BarotropicDecomp = DefDecomp;
+      BarotropicHalo   = MeshHalo;
+   } else {
+      std::string DecompName = "BarotropicDecomp";
+      BarotropicDecomp       = Decomp::create(
+          Name + DecompName, DefMachEnv, DefMachEnv->getNumTasks(),
+          DefDecomp->getPartMethod(), DefDecomp->getReorderMethod(),
+          BarotropicHaloWidth, DefDecomp->getMeshFileName());
+
+      // We assume that barotropic and default decompositions match for all
+      // default decomposition indices. That's because BarotropicPressureAnomaly
+      // and NormalBarotropicVelocity are created on the barotropic
+      // decomposition, but indexed with the default decomposition indices in
+      // various places in the code. This happens, for example, in
+      // computeVelocitySplit or in the barotropic pressure gradient in
+      // tendencies.
+      OMEGA_REQUIRE(decompsMatch(DefDecomp, BarotropicDecomp,
+                                 DefDecomp->NCellsAll, DefDecomp->NEdgesAll,
+                                 DefDecomp->NVerticesAll),
+                    "Barotropic and default decompositions need to match for "
+                    "all default decomposition indices");
+
+      std::string HaloName = "BarotropicHalo";
+      BarotropicHalo =
+          Halo::create(Name + HaloName, DefMachEnv, BarotropicDecomp);
+   }
+
+   SplitExplicitInit::allocateScratch(SEScratch, DefDecomp, BarotropicDecomp,
+                                      VCoord, Name);
+
+   SplitExplicitInit::transferMeshArrays(SEScratch, Mesh, VCoord,
+                                         BarotropicDecomp, BarotropicHalo);
+
+   BarotropicPCStepper.init(AuxState, &SEScratch, &SEConfig, BarotropicDecomp,
+                            BarotropicHalo);
 }
 
 //------------------------------------------------------------------------------
@@ -73,13 +137,6 @@ void SplitExplicitRK2Stepper::initializeStateFromInput(OceanState *State,
    constexpr I4 NextLevel = 1;
 
    Array3DReal CurTracerArray = Tracers::getAll(CurLevel);
-
-   // This is the only call to computeMomVertAux outside of the time stepping
-   // loop Don't time it to make the time stepping timer stack easier to
-   // interpret
-   Pacer::disableTiming();
-   AuxState->computeMomVertAux(State, CurTracerArray, CurLevel);
-   Pacer::enableTiming();
 
    if (SEConfig.SplitFactor == 0._Real) {
       SplitExplicitInit::computeUnsplitVelocitySplit(State, Mesh, VCoord,
@@ -95,26 +152,40 @@ void SplitExplicitRK2Stepper::initializeStateFromInput(OceanState *State,
    // The velocity split is computed over all edges, so halo edges whose
    // neighboring cells lie outside the halo must be refreshed from their
    // owners before the newly split arrays are copied to the host
-   State->exchangeHalo(CurLevel);
+   State->exchangeHalo(CurLevel, BarotropicHalo);
    State->copyToHost(CurLevel);
+}
+
+void SplitExplicitRK2Stepper::prepareFirstStep(
+    OceanState *State, const Array3DReal &CurTracerArray, bool ReadRestart) {
+
+   prepareNextStep(State, CurTracerArray);
+
+   // Initialize split state
+   initializeStateFromInput(State, ReadRestart);
+
+   PrepareFirstStepCalled = true;
 }
 
 //------------------------------------------------------------------------------
 void SplitExplicitRK2Stepper::doBaroclinicVelocityUpdate(
     OceanState *State, const Array3DReal &TendencyTracerArray, I4 CurLevel,
     I4 NextLevel, const TimeInstant &StageTime,
-    const TimeInterval &StageTimeStep) const {
+    const TimeInterval &StageTimeStep, I4 Iter) const {
 
    Pacer::start("SE-RK2:stage1Bcl", 2);
 
-   // TODO: A placeholder at this moment.
-   // prescribeState(State, CurLevel, State, CurLevel, StageTime);
-
    // Compute baroclinic velocity tendencies and update baroclinic velocity for
    // the first half of the stage time step
-   Tend->computeVelocityTendencies(State, AuxState, TendencyTracerArray,
-                                   NextLevel, NextLevel, NextLevel, StageTime,
-                                   StageTimeStep);
+   if (Iter == 0) {
+      Tend->computeVelocityTendenciesOnly(State, AuxState, TendencyTracerArray,
+                                          NextLevel, NextLevel, NextLevel,
+                                          StageTime);
+   } else {
+      Tend->computeVelocityTendencies(State, AuxState, TendencyTracerArray,
+                                      NextLevel, NextLevel, NextLevel,
+                                      StageTime, StageTimeStep);
+   }
 
    // Perform baroclinic velocity iteration with Coriolis acceleration
    doBaroclinicCoriolisIteration(State, CurLevel, NextLevel, StageTimeStep);
@@ -281,7 +352,7 @@ void SplitExplicitRK2Stepper::doBaroclinicCoriolisIteration(
    if (SEConfig.SplitFactor != 0._Real) {
       Pacer::start("SE-RK2:haloBtrForcing", 3);
       Array1DReal BtrForcing = SEScratch.BarotropicForcing;
-      MeshHalo->exchangeFullArrayHalo(BtrForcing, OnEdge);
+      BarotropicHalo->exchangeFullArrayHalo(BtrForcing, OnEdge);
       Pacer::stop("SE-RK2:haloBtrForcing", 3);
    }
 
@@ -350,9 +421,7 @@ void SplitExplicitRK2Stepper::updateBaroclinicVelocityWithBarotropicForcing(
                     LocSplitFactor * (FluxSum / ThicknessSum) * InvDtSeconds;
              }
 
-             Kokkos::single(
-                 PerTeam(Team),
-                 INNER_LAMBDA() { BtrForcing(IEdge) = Forcing; });
+             singleInner(Team, INNER_LAMBDA() { BtrForcing(IEdge) = Forcing; });
           }
 
           // Update the baroclinic velocity to the stage midpoint, removing the
@@ -414,6 +483,8 @@ void SplitExplicitRK2Stepper::initializeNextState(
    const bool RecomputeSplit = ReinitSplitVelocity && SplitFactor != 0._Real;
    if (RecomputeSplit) {
       SplitExplicitInit::computeVelocitySplit(State, Mesh, VCoord, CurLevel);
+      Array1DReal BtrVelCur = State->getNormalBarotropicVelocity(CurLevel);
+      BarotropicHalo->exchangeFullArrayHalo(BtrVelCur, OnEdge);
    }
 
    Array2DReal PseudoThickCur   = State->getPseudoThickness(CurLevel);
@@ -532,6 +603,8 @@ void SplitExplicitRK2Stepper::finalizeTimeStepIterationState(
 //------------------------------------------------------------------------------
 void SplitExplicitRK2Stepper::doStep(OceanState *State,
                                      TimeInstant &SimTime) const {
+   OMEGA_REQUIRE(PrepareFirstStepCalled,
+                 "prepareFirstStep was not called before doStep");
 
    if (!State)
       LOG_CRITICAL("Invalid State");
@@ -548,7 +621,6 @@ void SplitExplicitRK2Stepper::doStep(OceanState *State,
    VertMix *VMix = VertMix::getInstance();
 
    resetFrazilFluxes();
-   updateKPPFields(State, CurLevel, CurLevel, CurLevel);
 
    // Initialize NextLevel from CurLevel
    // TODO: This can be optimized in the future.
@@ -572,7 +644,7 @@ void SplitExplicitRK2Stepper::doStep(OceanState *State,
 
       // Stage 1: Baroclinic velocity advance, with long time step
       doBaroclinicVelocityUpdate(State, NextTracerArray, CurLevel, NextLevel,
-                                 VelStageTime, TimeStep);
+                                 VelStageTime, TimeStep, TimeStepIteration);
 
       Pacer::timingBarrier("SE-RK2:haloStage1Barrier", 3, Comm);
       Pacer::start("SE-RK2:haloStage1", 3);
@@ -598,7 +670,7 @@ void SplitExplicitRK2Stepper::doStep(OceanState *State,
       if (TimeStepIteration + 1 < SEConfig.NTimeStepIteration) {
          Pacer::timingBarrier("SE-RK2:haloTimeStepIterationBarrier", 3, Comm);
          Pacer::start("SE-RK2:haloTimeStepIteration", 3);
-         State->exchangeHalo(NextLevel);
+         State->exchangeHalo(NextLevel, BarotropicHalo);
          MeshHalo->exchangeFullArrayHalo(NextTracerArray, OnCell);
          Pacer::stop("SE-RK2:haloTimeStepIteration", 3);
       }
@@ -608,44 +680,18 @@ void SplitExplicitRK2Stepper::doStep(OceanState *State,
    // exchanges
    Pacer::timingBarrier("SE-RK2:haloExchBarrier", 3, Comm);
    Pacer::start("SE-RK2:haloExch", 3);
-   State->updateTimeLevels();
+   State->updateTimeLevels(BarotropicHalo);
    Tracers::updateTimeLevels();
    Pacer::stop("SE-RK2:haloExch", 3);
 
-   // Refresh kinetic diagnostics from the completed n+dt velocity before
-   // validation and history output.
-   const Array2DReal NormalVelCur = State->getNormalVelocity(CurLevel);
-   OMEGA_SCOPE(LocKineticAux, AuxState->KineticAux);
-   OMEGA_SCOPE(MinLayerCell, VCoord->MinLayerCell);
-   OMEGA_SCOPE(MaxLayerCell, VCoord->MaxLayerCell);
-   parallelForOuter(
-       "refreshFinalKineticAux",
-       LaunchConfig({Mesh->NCellsAll},
-                    TeamScratch<Real>(2 * VCoord->NVertLayers)),
-       KOKKOS_LAMBDA(int ICell, const TeamMember &Team) {
-          LocKineticAux.computeVarsOnCell(Team, ICell, NormalVelCur);
-       });
-
-   // Apply implicit vertical mixing
-   CurTracerArray = Tracers::getAll(CurLevel);
-   if (VMix->VelVertMixSetup.Enabled or VMix->TracerVertMixSetup.Enabled) {
-      VMix->VertMixImplicit(State, AuxState, CurTracerArray, NTracers,
-                            CurLevel);
-
-      // Re-exchange halos after vertical mixing
-      Pacer::timingBarrier("SE-RK2:vMixHaloExchBarrier", 3, Comm);
-      Pacer::start("SE-RK2:vMixHaloExch", 3);
-      State->exchangeHalo(CurLevel);
-      Tracers::exchangeHalo(CurLevel);
-      Pacer::stop("SE-RK2:vMixHaloExch", 3);
-   }
-
-   validateOceanState(State, AuxState, VertCoord::getDefault(), CurLevel);
+   applyImplicitVerticalMixing(State, CurLevel, CurLevel, CurLevel, "SE-RK2");
 
    // Advance the clock and update the simulation time
    StepClock->advance();
    SimTime = StepClock->getCurrentTime();
    ++StepCount;
+
+   prepareNextStep(State, Tracers::getAll(CurLevel));
 }
 
 } // namespace OMEGA

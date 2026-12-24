@@ -15,6 +15,7 @@
 #include "Config.h"
 #include "HorzMesh.h"
 #include "MachEnv.h"
+#include "MathUtils.h"
 #include "OmegaKokkos.h"
 #include "TimeMgr.h"
 #include "VertCoord.h"
@@ -35,20 +36,26 @@ class ConvectiveMix {
    ConvectiveMix(const VertCoord *VCoord);
 
    KOKKOS_FUNCTION void
-   operator()(Array2DReal VertDiff, Array2DReal VertVisc, I4 ICell, I4 KChunk,
-              const Array2DReal &BruntVaisalaFreqSq) const {
+   operator()(const TeamMember &Team, Array2DReal VertDiff,
+              Array2DReal VertVisc, I4 ICell,
+              const Array2DReal &BruntVaisalaFreqSq,
+              const Array1DI4 &KPPBoundaryLayerIndex) const {
 
-      const I4 KStart = chunkStart(KChunk, MinLayerCell(ICell) + 1);
-      const I4 KLen   = chunkLength(KChunk, KStart, MaxLayerCell(ICell));
+      const I4 KMin = MinLayerCell(ICell) + 1;
+      const I4 KMax = MaxLayerCell(ICell);
 
-      for (int KVec = 0; KVec < KLen; ++KVec) {
-         const I4 K = KStart + KVec;
+      parallelForInner(
+          Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
+             // KPP is enabled when the index array is not empty
+             const bool KPPEnabled = KPPBoundaryLayerIndex.data();
+             const bool ApplyConv =
+                 (!KPPEnabled) || (K > KPPBoundaryLayerIndex(ICell) + 1);
 
-         if (BruntVaisalaFreqSq(ICell, K) < ConvTriggerBVF) {
-            VertDiff(ICell, K) += ConvDiff;
-            VertVisc(ICell, K) += ConvDiff;
-         }
-      }
+             if (ApplyConv && BruntVaisalaFreqSq(ICell, K) < ConvTriggerBVF) {
+                VertDiff(ICell, K) += ConvDiff;
+                VertVisc(ICell, K) += ConvDiff;
+             }
+          });
    }
 
  private:
@@ -63,45 +70,44 @@ class ShearMix {
    // Shear mixing parameters
    Real BaseShearValue = 0.005; ///< Base shear vertical viscosity and
                                 ///< diffusivity (m^2 s^-1) of LMD94
-   Real ShearRiCrit = 0.7;      ///< Critical Richardson number of LMD94
+   Real ShearRiCrit    = 0.7;   ///< Critical Richardson number of LMD94
    Real ShearExponent =
        3.0; /// Exponent value used interior shear mixing calculation of LMD94
-   I4 RiSmoothLoops = 2; ///< Number of smoothing loops for Richardson number
 
    /// Constructor for ShearMix
    ShearMix(const VertCoord *VCoord);
 
    KOKKOS_FUNCTION void
-   operator()(Array2DReal VertDiff, Array2DReal VertVisc, I4 ICell, I4 KChunk,
+   operator()(const TeamMember &Team, Array2DReal VertDiff,
+              Array2DReal VertVisc, I4 ICell,
               const Array2DReal &GradRichNumSmoothed) const {
 
-      const I4 KStart = chunkStart(KChunk, MinLayerCell(ICell) + 1);
-      const I4 KLen   = chunkLength(KChunk, KStart, MaxLayerCell(ICell));
+      const I4 KMin = MinLayerCell(ICell) + 1;
+      const I4 KMax = MaxLayerCell(ICell);
 
-      for (int KVec = 0; KVec < KLen; ++KVec) {
-         const I4 K = KStart + KVec;
-
-         if (GradRichNumSmoothed(ICell, K) <= 0.0_Real) {
-            VertDiff(ICell, K) += BaseShearValue;
-            VertVisc(ICell, K) += BaseShearValue;
-         } else if (GradRichNumSmoothed(ICell, K) > 0.0_Real &&
-                    GradRichNumSmoothed(ICell, K) < ShearRiCrit) {
-            VertDiff(ICell, K) +=
-                Kokkos::pow(
-                    1.0_Real -
-                        (GradRichNumSmoothed(ICell, K) / ShearRiCrit) *
-                            (GradRichNumSmoothed(ICell, K) / ShearRiCrit),
-                    ShearExponent) *
-                BaseShearValue;
-            VertVisc(ICell, K) +=
-                Kokkos::pow(
-                    1.0_Real -
-                        (GradRichNumSmoothed(ICell, K) / ShearRiCrit) *
-                            (GradRichNumSmoothed(ICell, K) / ShearRiCrit),
-                    ShearExponent) *
-                BaseShearValue;
-         }
-      }
+      parallelForInner(
+          Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
+             if (GradRichNumSmoothed(ICell, K) <= 0.0_Real) {
+                VertDiff(ICell, K) += BaseShearValue;
+                VertVisc(ICell, K) += BaseShearValue;
+             } else if (GradRichNumSmoothed(ICell, K) > 0.0_Real &&
+                        GradRichNumSmoothed(ICell, K) < ShearRiCrit) {
+                VertDiff(ICell, K) +=
+                    Math::pow(
+                        1.0_Real -
+                            (GradRichNumSmoothed(ICell, K) / ShearRiCrit) *
+                                (GradRichNumSmoothed(ICell, K) / ShearRiCrit),
+                        ShearExponent) *
+                    BaseShearValue;
+                VertVisc(ICell, K) +=
+                    Math::pow(
+                        1.0_Real -
+                            (GradRichNumSmoothed(ICell, K) / ShearRiCrit) *
+                                (GradRichNumSmoothed(ICell, K) / ShearRiCrit),
+                        ShearExponent) *
+                    BaseShearValue;
+             }
+          });
    }
 
  private:
@@ -121,61 +127,62 @@ class GradRichardsonNum {
    //   the index ICell, and normal and tangential velocities as inputs,
    //   and outputs the Richardson number.
    KOKKOS_FUNCTION void
-   operator()(Array2DReal GradRichNum, I4 ICell, I4 KChunk,
+   operator()(const TeamMember &Team, Array2DReal GradRichNum, I4 ICell,
               const Array2DReal &NormalVelocity,
               const Array2DReal &TangentialVelocity,
               const Array2DReal &BruntVaisalaFreqSq) const {
 
-      const I4 KStart = chunkStart(KChunk, MinLayerCell(ICell) + 1);
-      const I4 KLen   = chunkLength(KChunk, KStart, MaxLayerCell(ICell));
+      const I4 KMin = MinLayerCell(ICell) + 1;
+      const I4 KMax = MaxLayerCell(ICell);
 
-      Real GradRichNumNorm[VecLength];
-      Real GradRichNumTmp[VecLength];
+      ScratchArray1DReal GradRichNumNorm(teamScratch(Team), NVertLayers);
+      ScratchArray1DReal GradRichNumTmp(teamScratch(Team), NVertLayers);
 
-      for (int KVec = 0; KVec < KLen; ++KVec) {
-         GradRichNumNorm[KVec] = 1.0e-12_Real;
-         GradRichNumTmp[KVec]  = RiInitValue;
-      }
+      parallelForInner(
+          Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
+             GradRichNumNorm(K) = 1.0e-12_Real;
+             GradRichNumTmp(K)  = RiInitValue;
+          });
 
       for (int J = 0; J < NEdgesOnCell(ICell); ++J) {
          I4 JEdge = EdgesOnCell(ICell, J);
          I4 JCell = CellsOnCell(ICell, J);
 
-         for (int KVec = 0; KVec < KLen; ++KVec) {
-            const I4 K = KStart + KVec;
-            I4 K1      = K - 1;
-            I4 K2      = K;
+         const I4 MinLyrEdgeBot = MinLayerEdgeBot(JEdge);
+         const I4 MaxLyrEdgeTop = MaxLayerEdgeTop(JEdge);
 
-            // Skip this edge contribution if it would access
-            // invalid edge velocity levels.
-            if (K > MaxLayerEdgeTop(JEdge))
-               continue;
+         parallelForInner(
+             Team, Range{MinLyrEdgeBot + 1, MaxLyrEdgeTop},
+             INNER_LAMBDA(int K) {
+                I4 K1 = K - 1;
+                I4 K2 = K;
 
-            Real DNormVel =
-                NormalVelocity(JEdge, K1) - NormalVelocity(JEdge, K2);
-            Real DTanVel =
-                TangentialVelocity(JEdge, K1) - TangentialVelocity(JEdge, K2);
-            Real DzEdge =
-                0.5_Real * (GeomZMid(ICell, K1) + GeomZMid(JCell, K1) -
-                            (GeomZMid(ICell, K2) + GeomZMid(JCell, K2)));
-            Real ShearSquared =
-                (DNormVel * DNormVel + DTanVel * DTanVel) / (DzEdge * DzEdge);
-            Real RiEdge =
-                Kokkos::max(0.0_Real,
-                            0.5_Real * (BruntVaisalaFreqSq(ICell, K2) +
-                                        BruntVaisalaFreqSq(JCell, K2))) /
-                (ShearSquared + 1.0e-12_Real);
+                Real DNormVel =
+                    NormalVelocity(JEdge, K1) - NormalVelocity(JEdge, K2);
+                Real DTanVel = TangentialVelocity(JEdge, K1) -
+                               TangentialVelocity(JEdge, K2);
+                Real DzEdge =
+                    0.5_Real * (GeomZMid(ICell, K1) + GeomZMid(JCell, K1) -
+                                (GeomZMid(ICell, K2) + GeomZMid(JCell, K2)));
+                Real ShearSquared =
+                    (Math::pow<2>(DNormVel) + Math::pow<2>(DTanVel)) /
+                    Math::pow<2>(DzEdge);
+                Real RiEdge =
+                    Math::max(0.0_Real,
+                              0.5_Real * (BruntVaisalaFreqSq(ICell, K2) +
+                                          BruntVaisalaFreqSq(JCell, K2))) /
+                    (ShearSquared + 1.0e-12_Real);
 
-            Real Weight = 0.25_Real * DcEdge(JEdge) * DvEdge(JEdge);
-            GradRichNumNorm[KVec] += Weight;
-            GradRichNumTmp[KVec] += Weight * RiEdge;
-         }
+                Real Weight = 0.25_Real * DcEdge(JEdge) * DvEdge(JEdge);
+                GradRichNumNorm(K) += Weight;
+                GradRichNumTmp(K) += Weight * RiEdge;
+             });
       }
 
-      for (int KVec = 0; KVec < KLen; ++KVec) {
-         const I4 K            = KStart + KVec;
-         GradRichNum(ICell, K) = GradRichNumTmp[KVec] / GradRichNumNorm[KVec];
-      }
+      parallelForInner(
+          Team, Range{KMin, KMax}, INNER_LAMBDA(int K) {
+             GradRichNum(ICell, K) = GradRichNumTmp(K) / GradRichNumNorm(K);
+          });
    }
 
  private:
@@ -198,32 +205,59 @@ class GradRichardsonNum {
 /// Class for Gradient Richardson Number calculation
 class OneTwoOneFilter {
  public:
+   I4 RiSmoothLoops = 2; ///< Number of smoothing loops for Richardson number
+
    /// constructor declaration
    OneTwoOneFilter(const VertCoord *VCoord);
    //   The functor takes the full arrays of Richardson number (inout),
    //   the index ICell, and normal and tangential velocities as inputs,
    //   and outputs the Richardson number.
-   KOKKOS_FUNCTION void operator()(Array2DReal VarOut, I4 ICell, I4 KChunk,
-                                   const Array2DReal &VarIn) const {
+   KOKKOS_FUNCTION void operator()(const TeamMember &Team, Array2DReal VarOut,
+                                   I4 ICell, const Array2DReal &VarIn) const {
 
-      const I4 KStart = chunkStart(KChunk, MinLayerCell(ICell));
-      const I4 KLen   = chunkLength(KChunk, KStart, MaxLayerCell(ICell) + 1);
+      const I4 MinLyrCell = MinLayerCell(ICell);
+      const I4 MaxLyrCell = MaxLayerCell(ICell);
 
-      for (int KVec = 0; KVec < KLen; ++KVec) {
-         const I4 K = KStart + KVec;
-         if (K > MinLayerCell(ICell) && K < MaxLayerCell(ICell)) {
-            // apply 1-2-1 filter
-            VarOut(ICell, K) =
-                (VarIn(ICell, K - 1) + 2.0_Real * VarIn(ICell, K) +
-                 VarIn(ICell, K + 1)) /
-                4.0_Real;
-         } else {
-            VarOut(ICell, K) = VarIn(ICell, K);
-         }
+      ScratchArray2DReal VarTmp(teamScratch(Team), 2, NVertLayersP1);
+
+      int Cur  = 0;
+      int Next = 1;
+
+      parallelForInner(
+          Team, Range{MinLyrCell, MaxLyrCell + 1},
+          INNER_LAMBDA(int K) { VarTmp(Cur, K) = VarIn(ICell, K); });
+
+      teamBarrier(Team);
+
+      for (int SmoothLoop = 0; SmoothLoop < RiSmoothLoops; ++SmoothLoop) {
+         parallelForInner(
+             Team, Range{MinLyrCell + 1, MaxLyrCell}, INNER_LAMBDA(int K) {
+                // apply 1-2-1 filter
+                VarTmp(Next, K) =
+                    (VarTmp(Cur, K - 1) + 2.0_Real * VarTmp(Cur, K) +
+                     VarTmp(Cur, K + 1)) /
+                    4.0_Real;
+             });
+
+         singleInner(
+             Team, INNER_LAMBDA() {
+                VarTmp(Next, MinLyrCell)     = VarTmp(Cur, MinLyrCell);
+                VarTmp(Next, MaxLyrCell + 1) = VarTmp(Cur, MaxLyrCell + 1);
+             });
+
+         teamBarrier(Team);
+
+         Cur ^= 1;
+         Next ^= 1;
       }
+
+      parallelForInner(
+          Team, Range{MinLyrCell, MaxLyrCell + 1},
+          INNER_LAMBDA(int K) { VarOut(ICell, K) = VarTmp(Cur, K); });
    }
 
  private:
+   I4 NVertLayersP1;
    Array1DI4 MinLayerCell;
    Array1DI4 MaxLayerCell;
 };
@@ -234,6 +268,8 @@ class VelVertMixSetupOnEdge {
    bool Enabled;
    bool ImplicitBottomDragEnabled;
    Real BottomDragCoeff;
+   bool RayleighDampingEnabled; ///< Enable Rayleigh damping flag
+   Real RayleighDampingCoeff;   ///< Rayleigh damping coefficient (s^-1)
    Real LocRhoSw;
 
    VelVertMixSetupOnEdge(const HorzMesh *Mesh, const VertCoord *VCoord);
@@ -274,7 +310,8 @@ class VelVertMixSetupOnEdge {
       //
       //   G_k = [DT * VertVisc_k^top / (Rho_0 * SpecVol_k^top)]
       //         / PseudoThick_k^top
-      //   H_k = PseudoThick_k, plus implicit bottom-drag contribution
+      //   H_k = PseudoThick_k * (1 + DT * RayleighDampingCoeff), plus
+      //         implicit bottom-drag contribution
       //   X_k = PseudoThick_k * NormVel_k
 
       // Fill values
@@ -290,6 +327,13 @@ class VelVertMixSetupOnEdge {
 
       H = PseudoThickEdgeK;
 
+      // Rayleigh damping: a linear drag on momentum applied in every active
+      // layer. Treated implicitly, so it is unconditionally stable for any
+      // DT * RayleighDampingCoeff.
+      if (RayleighDampingEnabled) {
+         H += DT * RayleighDampingCoeff * PseudoThickEdgeK;
+      }
+
       // Unknown is NormVel^{n+1}.
       X = PseudoThickEdgeK * NormalVelEdge(IEdge, K);
 
@@ -298,8 +342,8 @@ class VelVertMixSetupOnEdge {
       if (ImplicitBottomDragEnabled && K == KMax) {
          const Real SpecVolEdgeK =
              0.5_Real * (SpecVol(JCell0, K) + SpecVol(JCell1, K));
-         const Real VelNormEdge = Kokkos::sqrt(KineticEnergyCell(JCell0, K) +
-                                               KineticEnergyCell(JCell1, K));
+         const Real VelNormEdge = Math::sqrt(KineticEnergyCell(JCell0, K) +
+                                             KineticEnergyCell(JCell1, K));
 
          H += DT * BottomDragCoeff * VelNormEdge / (LocRhoSw * SpecVolEdgeK);
       }

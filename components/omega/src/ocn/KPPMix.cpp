@@ -16,11 +16,14 @@
 #include "FillValues.h"
 #include "Forcing.h"
 #include "GlobalConstants.h"
+#include "Halo.h"
 #include "KPPConstants.h"
 #include "Logging.h"
+#include "MathUtils.h"
 #include "OceanState.h"
 #include "OmegaKokkos.h"
 #include "Pacer.h"
+#include "Tendencies.h"
 #include "Tracers.h"
 #include "VertCoord.h"
 #include "VertMix.h"
@@ -62,7 +65,7 @@ KPPSurfaceForcingOnCell::KPPSurfaceForcingOnCell(const HorzMesh *Mesh,
     : LinearDRhodT(EosInst->getLinearDRhodT()),
       LinearDRhodS(EosInst->getLinearDRhodS()),
       NVertLayers(VCoord->NVertLayers), MinLayerCell(VCoord->MinLayerCell),
-      EosChoice(EosInst->EosChoice) {}
+      MaxLayerCell(VCoord->MaxLayerCell), EosChoice(EosInst->EosChoice) {}
 
 /// Constructor for KPPMix
 KPPMix::KPPMix(const std::string &InName, const HorzMesh *InMesh,
@@ -183,11 +186,11 @@ void KPPMix::init() {
                         DefKPPMix->CriticalRichardson);
    // Clamp once here so kernels can trust CriticalRichardson is positive
    DefKPPMix->CriticalRichardson =
-       Kokkos::fmax(KPP::NumericalTolerance, DefKPPMix->CriticalRichardson);
+       Math::max(KPP::NumericalTolerance, DefKPPMix->CriticalRichardson);
    Err += KPPConfig.get("SurfaceLayerExtent", DefKPPMix->SurfaceLayerExtent);
    // Clamp once here so kernels can trust SurfaceLayerExtent is in [0,1]
-   DefKPPMix->SurfaceLayerExtent = Kokkos::fmax(
-       0.0_Real, Kokkos::fmin(1.0_Real, DefKPPMix->SurfaceLayerExtent));
+   DefKPPMix->SurfaceLayerExtent =
+       Math::max(0.0_Real, Math::min(1.0_Real, DefKPPMix->SurfaceLayerExtent));
 
    // KPP matching/profile semantics.
    std::string MatchStr = "SimpleShapes";
@@ -225,6 +228,15 @@ void KPPMix::init() {
                         DefKPPMix->IceFractionThresholdForMinimumOSBL);
    Err += KPPConfig.get("MinimumOSBLUnderSeaIce",
                         DefKPPMix->MinimumOSBLUnderSeaIce);
+   Error SfcBuoyDepthErr =
+       KPPConfig.get("SurfaceBuoyancyDepth", DefKPPMix->SurfaceBuoyancyDepth);
+   if (!SfcBuoyDepthErr.isSuccess()) {
+      SfcBuoyDepthErr.reset();
+   }
+   if (DefKPPMix->SurfaceBuoyancyDepth < 0.0_Real) {
+      ABORT_ERROR("KPPMix::init: SurfaceBuoyancyDepth={} must be >= 0",
+                  DefKPPMix->SurfaceBuoyancyDepth);
+   }
    Error DebugErr =
        KPPConfig.get("DebugDiagnostics", DefKPPMix->DebugDiagnostics);
    if (!DebugErr.isSuccess()) {
@@ -244,7 +256,9 @@ void KPPMix::init() {
 void KPPMix::update(const Array3DReal &TracerArray, I4 TempTracerIndex,
                     I4 SaltTracerIndex, const Array2DReal &NormalVelocity,
                     Eos *EqState, const Forcing *ForcingState,
-                    bool UseTracerForcing, const Array2DReal &InteriorVertDiff,
+                    bool UseTracerForcing,
+                    const RiverRunoffProfile &RiverRunoff,
+                    const Array2DReal &InteriorVertDiff,
                     const Array2DReal &InteriorVertVisc) {
 
    OMEGA_REQUIRE(EqState, "KPPMix::update: null Eos pointer");
@@ -259,9 +273,6 @@ void KPPMix::update(const Array3DReal &TracerArray, I4 TempTracerIndex,
        Kokkos::subview(TracerArray, SaltTracerIndex, Kokkos::ALL, Kokkos::ALL);
 
    OMEGA_SCOPE(LocPressureMid, VCoord->PressureMid);
-   EqState->computeSpecVol(ConservTemp, AbsSalinity, LocPressureMid);
-   EqState->computeBruntVaisalaFreqSq(ConservTemp, AbsSalinity, LocPressureMid,
-                                      EqState->SpecVol);
 
    PotentialDensityOnCell PotentialDensityCalc;
    OMEGA_SCOPE(LocPotentialDensityCalc, PotentialDensityCalc);
@@ -285,32 +296,35 @@ void KPPMix::update(const Array3DReal &TracerArray, I4 TempTracerIndex,
        });
 
    {
-      TangentialReconOnEdge TanReconEdge(Mesh);
+      TangentialReconOnEdge TanReconEdge(Mesh, VCoord);
       OMEGA_SCOPE(LocTangentialVelocity, TangentialVelocity);
-      OMEGA_SCOPE(LocMinLayerEdgeTop, VCoord->MinLayerEdgeTop);
-      OMEGA_SCOPE(LocMaxLayerEdgeBot, VCoord->MaxLayerEdgeBot);
       parallelForOuter(
           {Mesh->NEdgesAll}, KOKKOS_LAMBDA(int IEdge, const TeamMember &Team) {
-             const int KMin   = LocMinLayerEdgeTop(IEdge);
-             const int KMax   = LocMaxLayerEdgeBot(IEdge);
-             const int KRange = vertRangeChunked(KMin, KMax);
-             parallelForInner(
-                 Team, KRange, INNER_LAMBDA(int KChunk) {
-                    TanReconEdge(LocTangentialVelocity, IEdge, KChunk,
-                                 NormalVelocity);
-                 });
+             TanReconEdge(Team, LocTangentialVelocity, IEdge, NormalVelocity);
           });
    }
 
    const auto &SfcStress     = ForcingState->SfcStressForcing;
    const auto &TracerForcing = ForcingState->TracerForcing;
    KPPSurfaceForcingOnCell SurfaceForcing(Mesh, VCoord, EqState);
-   SurfaceForcing.UseTracerForcing = UseTracerForcing;
+   SurfaceForcing.UseTracerForcing     = UseTracerForcing;
+   SurfaceForcing.RiverRunoff          = RiverRunoff;
+   SurfaceForcing.SurfaceBuoyancyDepth = SurfaceBuoyancyDepth;
+   const Tendencies *DefTend           = Tendencies::getDefault();
+   if (DefTend && DefTend->PenetratingShortwave.Enabled) {
+      const auto &PenSw                      = DefTend->PenetratingShortwave;
+      SurfaceForcing.UsePenetratingShortwave = true;
+      SurfaceForcing.NearIrFraction          = PenSw.NearIrFraction;
+      SurfaceForcing.NearIrCoeff             = PenSw.NearIrCoeff;
+      SurfaceForcing.RedFraction             = PenSw.RedFraction;
+      SurfaceForcing.BlueFraction            = PenSw.BlueFraction;
+   }
 
    OMEGA_SCOPE(LocSurfaceForcing, SurfaceForcing);
    OMEGA_SCOPE(LocFrictionVelocity, SurfaceFrictionVelocity);
    OMEGA_SCOPE(LocBuoyancyFlux, SurfaceBuoyancyFlux);
    OMEGA_SCOPE(LocSpecVol, EqState->SpecVol);
+   OMEGA_SCOPE(LocGeomZInterface, VCoord->GeomZInterface);
    OMEGA_SCOPE(ZonalStress, SfcStress.ZonalStressCell);
    OMEGA_SCOPE(MeridStress, SfcStress.MeridStressCell);
    OMEGA_SCOPE(LatentHeatFluxEvap, TracerForcing.LatentHeatFluxEvapCell);
@@ -326,6 +340,10 @@ void KPPMix::update(const Array3DReal &TracerArray, I4 TempTracerIndex,
    OMEGA_SCOPE(IceRunoffFlux, TracerForcing.IceRunoffFluxCell);
    OMEGA_SCOPE(RiverRunoffFlux, TracerForcing.RiverRunoffFluxCell);
    OMEGA_SCOPE(SeaIceSaltFlux, TracerForcing.SeaIceSaltFluxCell);
+   OMEGA_SCOPE(ExtinctionCoeffRed,
+               ForcingState->ShortwavePenForcing.ExtinctionCoeffRedCell);
+   OMEGA_SCOPE(ExtinctionCoeffBlue,
+               ForcingState->ShortwavePenForcing.ExtinctionCoeffBlueCell);
    OMEGA_SCOPE(MinLayerCell, VCoord->MinLayerCell);
 
    if (UseTracerForcing) {
@@ -369,16 +387,26 @@ void KPPMix::update(const Array3DReal &TracerArray, I4 TempTracerIndex,
       }
    }
 
+   // The individual surface flux components are only valid on owned cells
+   // (they are not halo exchanged), so compute u* and B0 on owned cells and
+   // exchange them for the halo cells used by the OSBL smoothing and by the
+   // edge-based implicit momentum mixing.
    parallelFor(
-       "KPP-SurfaceForcing", {NCellsAll}, KOKKOS_LAMBDA(I4 ICell) {
+       "KPP-SurfaceForcing", {Mesh->NCellsOwned}, KOKKOS_LAMBDA(I4 ICell) {
           LocSurfaceForcing(
               LocFrictionVelocity, LocBuoyancyFlux, ICell, ConservTemp,
-              AbsSalinity, LocPressureMid, LocSpecVol, ZonalStress, MeridStress,
-              LatentHeatFluxEvap, SensibleHeatFlux, LongWaveHeatFluxUp,
-              LongWaveHeatFluxDown, SeaIceHeatFlux, ShortWaveHeatFlux, SnowFlux,
-              RainFlux, EvaporationFlux, SeaIceFreshWaterFlux, IceRunoffFlux,
-              RiverRunoffFlux, SeaIceSaltFlux);
+              AbsSalinity, LocPressureMid, LocSpecVol, LocGeomZInterface,
+              ZonalStress, MeridStress, LatentHeatFluxEvap, SensibleHeatFlux,
+              LongWaveHeatFluxUp, LongWaveHeatFluxDown, SeaIceHeatFlux,
+              ShortWaveHeatFlux, SnowFlux, RainFlux, EvaporationFlux,
+              SeaIceFreshWaterFlux, IceRunoffFlux, RiverRunoffFlux,
+              SeaIceSaltFlux, ExtinctionCoeffRed, ExtinctionCoeffBlue);
        });
+
+   Halo *MeshHalo = Halo::getDefault();
+   OMEGA_REQUIRE(MeshHalo, "KPPMix::update: null default Halo pointer");
+   MeshHalo->exchangeFullArrayHalo(SurfaceFrictionVelocity, OnCell);
+   MeshHalo->exchangeFullArrayHalo(SurfaceBuoyancyFlux, OnCell);
 
    computeKPPMix(PotentialDensity, NormalVelocity, TangentialVelocity,
                  SurfaceFrictionVelocity, SurfaceBuoyancyFlux,
@@ -391,7 +419,8 @@ void KPPMix::update(const Array3DReal &TracerArray, I4 TempTracerIndex,
 void KPPMix::computeKPPFields(const OceanState *State,
                               const Array3DReal &TracerArray,
                               int ThickTimeLevel, int VelTimeLevel,
-                              bool UseTracerForcing) {
+                              bool UseTracerForcing,
+                              const RiverRunoffProfile &RiverRunoff) {
 
    Eos *EqState = Eos::getInstance();
    if (!EqState || !Enabled)
@@ -431,7 +460,7 @@ void KPPMix::computeKPPFields(const OceanState *State,
 
    Array2DReal NormalVelEdge = State->getNormalVelocity(VelTimeLevel);
    update(TracerArray, TempIdx, SaltIdx, NormalVelEdge, EqState, ForcingState,
-          UseTracerForcing, InteriorVertDiff, InteriorVertVisc);
+          UseTracerForcing, RiverRunoff, InteriorVertDiff, InteriorVertVisc);
 
    Pacer::stop("KPP:computeKPPFields", 1);
 }
@@ -510,8 +539,8 @@ void KPPMix::logDiagnostics(const Array2DReal &PotentialDensity,
    int MaxVertViscCell = -1;
    int MaxVertViscK    = -1;
    for (int C = 0; C < NCellsAll; ++C) {
-      const Real AbsB0    = Kokkos::abs(B0H(C));
-      const Real AbsUStar = Kokkos::abs(UStarH(C));
+      const Real AbsB0    = Math::abs(B0H(C));
+      const Real AbsUStar = Math::abs(UStarH(C));
       if (AbsB0 > MaxAbsB0) {
          MaxAbsB0     = AbsB0;
          MaxAbsB0Cell = C;
@@ -547,10 +576,10 @@ void KPPMix::logDiagnostics(const Array2DReal &PotentialDensity,
       return;
    }
 
-   const int KSurf     = Kokkos::min(KMin, NVertLayers - 1);
+   const int KSurf     = Math::min(KMin, NVertLayers - 1);
    const Real RhoSurf  = DensityH(ICell, KSurf);
    const Real UStar    = UStarH(ICell);
-   const Real UStarEff = Kokkos::fmax(KPP::MinUStar, UStar);
+   const Real UStarEff = Math::max(KPP::MinUStar, UStar);
    const Real BuoyFlux = B0H(ICell);
    Real Wind10m        = 0.0_Real;
    if (WindSpeed10m.extent(0) > 0) {
@@ -563,16 +592,16 @@ void KPPMix::logDiagnostics(const Array2DReal &PotentialDensity,
            : 1.0_Real;
    const Real BuoyFluxEff = BuoyFlux * LangmuirFactor;
 
-   const int KOblIface = Kokkos::min(
-       NVertLayers, Kokkos::max(KMin, static_cast<int>(OSBLIndexH(ICell)) + 1));
+   const int KOblIface = Math::min(
+       NVertLayers, Math::max(KMin, static_cast<int>(OSBLIndexH(ICell)) + 1));
 
-   const int KTop   = Kokkos::min(KMax, KMin + 3);
+   const int KTop   = Math::min(KMax, KMin + 3);
    const int KOSBL  = OSBLIndexH(ICell);
    const Real HOSBL = OSBLDepthH(ICell);
 
    for (int K = KMin; K <= KTop; ++K) {
-      const int KCell   = Kokkos::min(K, NVertLayers - 1);
-      const int KIface  = Kokkos::min(K + 1, NVertLayers);
+      const int KCell   = Math::min(K, NVertLayers - 1);
+      const int KIface  = Math::min(K + 1, NVertLayers);
       const Real ZDepth = SshCellH(ICell) - ZInterfaceH(ICell, KIface);
 
       const Real RhoK     = DensityH(ICell, KCell);
@@ -581,22 +610,22 @@ void KPPMix::logDiagnostics(const Array2DReal &PotentialDensity,
       const Real WTurb =
           computeTurbVelocityScale(UStarEff, BuoyFluxEff, ZDepth);
       const Real RiBulk =
-          DeltaB * ZDepth / (WTurb * WTurb + KPP::NumericalTolerance);
+          DeltaB * ZDepth / (Math::pow<2>(WTurb) + KPP::NumericalTolerance);
 
       Real Sigma = 0.0_Real;
       if (K <= KOSBL) {
          Sigma = -1.0_Real * static_cast<Real>(K - KMin) /
                  static_cast<Real>(KOSBL - KMin + 1);
-         Sigma = Kokkos::fmax(-1.0_Real, Kokkos::fmin(0.0_Real, Sigma));
+         Sigma = Math::max(-1.0_Real, Math::min(0.0_Real, Sigma));
       }
 
       // Monin-Obukhov coordinate zeta = d/L at this depth
       const Real ZLocal = -Sigma * HOSBL;
       Real Zeta         = 0.0_Real;
       const Real Denom  = VonKar * BuoyFlux;
-      if (Kokkos::abs(Denom) > 1.0e-16_Real) {
-         const Real LMoninObukhov = (UStarEff * UStarEff * UStarEff) / Denom;
-         if (Kokkos::abs(LMoninObukhov) > 1.0e-16_Real) {
+      if (Math::abs(Denom) > 1.0e-16_Real) {
+         const Real LMoninObukhov = Math::pow<3>(UStarEff) / Denom;
+         if (Math::abs(LMoninObukhov) > 1.0e-16_Real) {
             Zeta = ZLocal / LMoninObukhov;
          }
       }
@@ -677,7 +706,7 @@ void KPPMix::computeOSBLDepth(const Array2DReal &PotentialDensity,
        });
 
    parallelFor(
-       "KPP-OSBLDepth", {Mesh->NCellsAll}, KOKKOS_LAMBDA(I4 ICell) {
+       "KPP-OSBLDepth", {Mesh->NCellsOwned}, KOKKOS_LAMBDA(I4 ICell) {
           OSBLDepthCalc(LocOSBLDepth, LocOSBLDepthIndex, LocBulkRichardson,
                         LocBulkRichardsonShear, LocUnresolvedShear,
                         LocBuoyancyJump, ICell, LocPotentialDensity,
@@ -685,6 +714,16 @@ void KPPMix::computeOSBLDepth(const Array2DReal &PotentialDensity,
                         LocSurfFricVel, LocSurfBuoyFlux, LocBruntVaisalaFreqSq,
                         LocIceFraction, LocLangmuirFactor);
        });
+
+   // Exchange OSBLDepth (and OSBLDepthIndex when smoothing is disabled) so
+   // halo cells hold exact unsmoothed values prior to Laplacian smoothing.
+   Halo *MeshHalo = Halo::getDefault();
+   OMEGA_REQUIRE(MeshHalo,
+                 "KPPMix::computeOSBLDepth: null default Halo pointer");
+   MeshHalo->exchangeFullArrayHalo(OSBLDepth, OnCell);
+   if (!UseOSBLSmoothing) {
+      MeshHalo->exchangeFullArrayHalo(OSBLDepthIndex, OnCell);
+   }
 
    if (UseOSBLSmoothing) {
       OMEGA_SCOPE(LocOSBLDepthSmooth, OSBLDepthSmooth);
