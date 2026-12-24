@@ -41,6 +41,29 @@ static const MPI_Datatype MPI_RealKind = MPI_FLOAT;
 static const MPI_Datatype MPI_RealKind = MPI_DOUBLE;
 #endif
 
+/// Element type of the halo send/receive buffers. All array types (including
+/// integers) are packed into these buffers, so the plain build uses R8 (exact
+/// for integers up to 2^53, as upstream). With CoDiPack the buffers hold the
+/// active Real so tangents are exchanged with the values.
+#ifdef USE_CODIPACK
+using HaloBufReal  = Real;
+using HaloBuf      = Array1DReal;
+using HostHaloBuf  = HostArray1DReal;
+#else
+using HaloBufReal  = R8;
+using HaloBuf      = Array1DR8;
+using HostHaloBuf  = HostArray1DR8;
+#endif
+
+/// MPI datatype of HaloBufReal (a MeDiPack type handle under CoDiPack)
+inline auto haloBufMPIType() {
+#ifdef USE_CODIPACK
+   return mpiTypes->MPI_TYPE;
+#else
+   return MPI_DOUBLE;
+#endif
+}
+
 /// The MeshElement enum identifies the index space to use for a halo exchange.
 enum MeshElement { OnCell, OnEdge, OnVertex };
 
@@ -156,8 +179,8 @@ class Halo {
       /// index space. 0 = OnCell, 1 = OnEdge, 2 = OnVertex
       ExchList SendLists[3], RecvLists[3];
       /// Buffers for MPI communication on host and device
-      HostArray1DReal SendBufferH, RecvBufferH;
-      Array1DReal SendBuffer, RecvBuffer;
+      HostHaloBuf SendBufferH, RecvBufferH;
+      HaloBuf SendBuffer, RecvBuffer;
       /// MPI request handles for non-blocking MPI communication
       AMPI_Request RReq, SReq;
 
@@ -321,7 +344,7 @@ class Halo {
          parallelFor(
              {LocList.NTot}, KOKKOS_LAMBDA(int IExch) {
                 const ValType Val = Array(LocIndex(IExch));
-                Real RVal;
+                HaloBufReal RVal;
                 memcpy(&RVal, &Val, sizeof(ValType));
                 LocBuff(IExch) = RVal;
              });
@@ -331,7 +354,7 @@ class Halo {
          OMEGA_SCOPE(LocBuffH, Neighbors[CurNeighbor].SendBufferH);
          for (int IExch = 0; IExch < LocList.NTot; ++IExch) {
             const ValType Val = Array(LocIndexH(IExch));
-            Real RVal;
+            HaloBufReal RVal;
             memcpy(&RVal, &Val, sizeof(ValType));
             LocBuffH(IExch) = RVal;
          }
@@ -361,7 +384,7 @@ class Halo {
          parallelFor(
              {LocList.NTot, NJ}, KOKKOS_LAMBDA(int IExch, int J) {
                 const ValType Val = Array(LocIndex(IExch), J);
-                Real RVal;
+                HaloBufReal RVal;
                 memcpy(&RVal, &Val, sizeof(ValType));
                 const I4 IBuff = IExch * NJ + J;
                 LocBuff(IBuff) = RVal;
@@ -374,7 +397,7 @@ class Halo {
             for (int J = 0; J < NJ; ++J) {
                const I4 IBuff    = IExch * NJ + J;
                const ValType Val = Array(LocIndexH(IExch), J);
-               Real RVal;
+               HaloBufReal RVal;
                memcpy(&RVal, &Val, sizeof(ValType));
                LocBuffH(IBuff) = RVal;
             }
@@ -407,7 +430,7 @@ class Halo {
          parallelFor(
              {NK, NTotList, NJ}, KOKKOS_LAMBDA(int K, int IExch, int J) {
                 const ValType Val = Array(K, LocIndex(IExch), J);
-                Real RVal;
+                HaloBufReal RVal;
                 memcpy(&RVal, &Val, sizeof(ValType));
                 const I4 IBuff = (K * NTotList + IExch) * NJ + J;
                 LocBuff(IBuff) = RVal;
@@ -421,7 +444,7 @@ class Halo {
                for (int J = 0; J < NJ; ++J) {
                   const I4 IBuff    = (K * LocList.NTot + IExch) * NJ + J;
                   const ValType Val = Array(K, LocIndexH(IExch), J);
-                  Real RVal;
+                  HaloBufReal RVal;
                   memcpy(&RVal, &Val, sizeof(ValType));
                   LocBuffH(IBuff) = RVal;
                }
@@ -457,7 +480,7 @@ class Halo {
              {NL, NK, NTotList, NJ},
              KOKKOS_LAMBDA(int L, int K, int IExch, int J) {
                 const ValType Val = Array(L, K, LocIndex(IExch), J);
-                Real RVal;
+                HaloBufReal RVal;
                 memcpy(&RVal, &Val, sizeof(ValType));
                 const I4 IBuff = ((L * NK + K) * NTotList + IExch) * NJ + J;
                 LocBuff(IBuff) = RVal;
@@ -473,7 +496,7 @@ class Halo {
                      const I4 IBuff =
                          ((L * NK + K) * NTotList + IExch) * NJ + J;
                      const ValType Val = Array(L, K, LocIndexH(IExch), J);
-                     Real RVal;
+                     HaloBufReal RVal;
                      memcpy(&RVal, &Val, sizeof(ValType));
                      LocBuffH(IBuff) = RVal;
                   }
@@ -511,7 +534,7 @@ class Halo {
              {NM, NL, NK, NTotList, NJ},
              KOKKOS_LAMBDA(int M, int L, int K, int IExch, int J) {
                 const ValType Val = Array(M, L, K, LocIndex(IExch), J);
-                Real RVal;
+                HaloBufReal RVal;
                 memcpy(&RVal, &Val, sizeof(ValType));
                 const I4 IBuff =
                     (((M * NL + L) * NK + K) * NTotList + IExch) * NJ + J;
@@ -530,7 +553,7 @@ class Halo {
                             (((M * NL + L) * NK + K) * NTotList + IExch) * NJ +
                             J;
                         const ValType Val = Array(M, L, K, LocIndexH(IExch), J);
-                        Real RVal;
+                        HaloBufReal RVal;
                         memcpy(&RVal, &Val, sizeof(ValType));
                         LocBuffH(IBuff) = RVal;
                      }
@@ -563,7 +586,7 @@ class Halo {
          parallelFor(
              {LocList.NTot}, KOKKOS_LAMBDA(int IExch) {
                 const I4 IArr = LocIndex(IExch);
-                const Real RVal = LocBuff(IExch);
+                const HaloBufReal RVal = LocBuff(IExch);
                 ValType Val;
                 memcpy(&Val, &RVal, sizeof(ValType));
                 Array(IArr) = Val;
@@ -573,7 +596,7 @@ class Halo {
          OMEGA_SCOPE(LocBuffH, Neighbors[CurNeighbor].RecvBufferH);
          for (int IExch = 0; IExch < LocList.NTot; ++IExch) {
             const I4 IArr = LocIndexH(IExch);
-            const Real RVal = LocBuffH(IExch);
+            const HaloBufReal RVal = LocBuffH(IExch);
             ValType Val;
             memcpy(&Val, &RVal, sizeof(ValType));
             Array(IArr) = Val;
@@ -602,7 +625,7 @@ class Halo {
              {LocList.NTot, NJ}, KOKKOS_LAMBDA(int IExch, int J) {
                 const I4 IBuff = IExch * NJ + J;
                 const I4 IArr  = LocIndex(IExch);
-                const Real RVal  = LocBuff(IBuff);
+                const HaloBufReal RVal  = LocBuff(IBuff);
                 ValType Val;
                 memcpy(&Val, &RVal, sizeof(ValType));
                 Array(IArr, J) = Val;
@@ -614,7 +637,7 @@ class Halo {
             for (int J = 0; J < NJ; ++J) {
                const I4 IBuff = IExch * NJ + J;
                const I4 IArr  = LocIndexH(IExch);
-               const Real RVal  = LocBuffH(IBuff);
+               const HaloBufReal RVal  = LocBuffH(IBuff);
                ValType Val;
                memcpy(&Val, &RVal, sizeof(ValType));
                Array(IArr, J) = Val;
@@ -647,7 +670,7 @@ class Halo {
              {NK, NTotList, NJ}, KOKKOS_LAMBDA(int K, int IExch, int J) {
                 const I4 IBuff = (K * NTotList + IExch) * NJ + J;
                 const I4 IArr  = LocIndex(IExch);
-                const Real RVal  = LocBuff(IBuff);
+                const HaloBufReal RVal  = LocBuff(IBuff);
                 ValType Val;
                 memcpy(&Val, &RVal, sizeof(ValType));
                 Array(K, IArr, J) = Val;
@@ -660,7 +683,7 @@ class Halo {
                for (int J = 0; J < NJ; ++J) {
                   const I4 IBuff = (K * LocList.NTot + IExch) * NJ + J;
                   const I4 IArr  = LocIndexH(IExch);
-                  const Real RVal  = LocBuffH(IBuff);
+                  const HaloBufReal RVal  = LocBuffH(IBuff);
                   ValType Val;
                   memcpy(&Val, &RVal, sizeof(ValType));
                   Array(K, IArr, J) = Val;
@@ -696,7 +719,7 @@ class Halo {
              KOKKOS_LAMBDA(int L, int K, int IExch, int J) {
                 const I4 IBuff = ((L * NK + K) * NTotList + IExch) * NJ + J;
                 const I4 IArr  = LocIndex(IExch);
-                const Real RVal  = LocBuff(IBuff);
+                const HaloBufReal RVal  = LocBuff(IBuff);
                 ValType Val;
                 memcpy(&Val, &RVal, sizeof(ValType));
                 Array(L, K, IArr, J) = Val;
@@ -711,7 +734,7 @@ class Halo {
                      const I4 IBuff =
                          ((L * NK + K) * NTotList + IExch) * NJ + J;
                      const I4 IArr = LocIndexH(IExch);
-                     const Real RVal = LocBuffH(IBuff);
+                     const HaloBufReal RVal = LocBuffH(IBuff);
                      ValType Val;
                      memcpy(&Val, &RVal, sizeof(ValType));
                      Array(L, K, IArr, J) = Val;
@@ -750,7 +773,7 @@ class Halo {
                 const I4 IBuff =
                     (((M * NL + L) * NK + K) * NTotList + IExch) * NJ + J;
                 const I4 IArr = LocIndex(IExch);
-                const Real RVal = LocBuff(IBuff);
+                const HaloBufReal RVal = LocBuff(IBuff);
                 ValType Val;
                 memcpy(&Val, &RVal, sizeof(ValType));
                 Array(M, L, K, IArr, J) = Val;
@@ -767,7 +790,7 @@ class Halo {
                             (((M * NL + L) * NK + K) * NTotList + IExch) * NJ +
                             J;
                         const I4 IArr = LocIndexH(IExch);
-                        const Real RVal = LocBuffH(IBuff);
+                        const HaloBufReal RVal = LocBuffH(IBuff);
                         ValType Val;
                         memcpy(&Val, &RVal, sizeof(ValType));
                         Array(M, L, K, IArr, J) = Val;

@@ -119,11 +119,11 @@ Halo::Neighbor::Neighbor(
    RecvLists[1] = ExchList(RecvEdge);
    RecvLists[2] = ExchList(RecvVrtx);
 
-   SendBuffer = Array1DReal("SendBuffer", 0);
-   RecvBuffer = Array1DReal("RecvBuffer", 0);
+   SendBuffer = HaloBuf("SendBuffer", 0);
+   RecvBuffer = HaloBuf("RecvBuffer", 0);
 
-   SendBufferH = HostArray1DReal("SendBufferH", 0);
-   RecvBufferH = HostArray1DReal("RecvBufferH", 0);
+   SendBufferH = HostHaloBuf("SendBufferH", 0);
+   RecvBufferH = HostHaloBuf("RecvBufferH", 0);
 
 } // end Neighbor constructor
 
@@ -682,7 +682,7 @@ void Halo::startReceives(const bool UseDevBuffer) {
          }
 
          IErr[INghbr] =
-             AMPI_Irecv(static_cast<Real*>(DataPtr), BufferSize, mpiTypes->MPI_TYPE, LocNeighbor.TaskID,
+             AMPI_Irecv(static_cast<HaloBufReal *>(DataPtr), BufferSize, haloBufMPIType(), LocNeighbor.TaskID,
                        MPI_ANY_TAG, MyComm, &LocNeighbor.RReq);
          if (IErr[INghbr] != 0)
             RecvErr += Error(ErrorCode::Fail,
@@ -744,7 +744,7 @@ void Halo::startSends(const bool UseDevBuffer) {
          }
 
          IErr[INghbr] =
-             AMPI_Isend(static_cast<Real*>(DataPtr), BufferSize, mpiTypes->MPI_TYPE, LocNeighbor.TaskID, 0,
+             AMPI_Isend(static_cast<HaloBufReal *>(DataPtr), BufferSize, haloBufMPIType(), LocNeighbor.TaskID, 0,
                        MyComm, &LocNeighbor.SReq);
          if (IErr[INghbr] != 0)
             SendErr += Error(ErrorCode::Fail,
