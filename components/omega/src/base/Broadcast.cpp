@@ -91,6 +91,7 @@ void Broadcast(R8 &Value, const int RankBcast) {
    Broadcast(Value, MachEnv::getDefault(), RankBcast);
 } // end Broadcast
 
+#ifdef USE_CODIPACK
 //------------------------------------------------------------------------------
 // Broadcast CoDiPack scalar Value
 void Broadcast(Real &Value, const MachEnv *InEnv, const int RankBcast) {
@@ -98,9 +99,12 @@ void Broadcast(Real &Value, const MachEnv *InEnv, const int RankBcast) {
 
    if (InEnv->isMember()) {
       Root   = (RankBcast < 0) ? InEnv->getMasterTask() : RankBcast;
-      RetVal = MPI_Bcast(&Value, 1, MPI_DOUBLE, Root, InEnv->getComm());
+      // AMPI with the active MPI type so the tangent is broadcast too
+      // (MPI_DOUBLE would send only the value).
+      RetVal = AMPI_Bcast(&Value, 1, mpiTypes->MPI_TYPE, Root,
+                          InEnv->getComm());
       if (RetVal != MPI_SUCCESS)
-        ABORT_ERROR("Broadcast R8: Error in MPI Broadcast");
+         ABORT_ERROR("Broadcast Real: Error in MPI Broadcast");
    }
 
    return;
@@ -109,6 +113,7 @@ void Broadcast(Real &Value, const MachEnv *InEnv, const int RankBcast) {
 void Broadcast(Real &Value, const int RankBcast) {
    Broadcast(Value, MachEnv::getDefault(), RankBcast);
 } // end Broadcast
+#endif
 
 //------------------------------------------------------------------------------
 // Broadcast bool scalar Value
@@ -245,6 +250,7 @@ void Broadcast(std::vector<R8> &Value, const int RankBcast) {
 }
 
 
+#ifdef USE_CODIPACK
 //------------------------------------------------------------------------------
 // Broadcast CoDiPack array
 void Broadcast(std::vector<Real> &Value, const MachEnv *InEnv, const int RankBcast) {
@@ -255,7 +261,7 @@ void Broadcast(std::vector<Real> &Value, const MachEnv *InEnv, const int RankBca
       RetVal = AMPI_Bcast((Real *)Value.data(), Value.size(), mpiTypes->MPI_TYPE, Root,
                          InEnv->getComm());
       if (RetVal != MPI_SUCCESS)
-         ABORT_ERROR("Broadcast R8 vector: Error in MPI Broadcast");
+         ABORT_ERROR("Broadcast Real vector: Error in MPI Broadcast");
    }
 
    return;
@@ -264,6 +270,7 @@ void Broadcast(std::vector<Real> &Value, const MachEnv *InEnv, const int RankBca
 void Broadcast(std::vector<Real> &Value, const int RankBcast) {
    Broadcast(Value, MachEnv::getDefault(), RankBcast);
 } // end Broadcast
+#endif
 
 //------------------------------------------------------------------------------
 // Broadcast bool array

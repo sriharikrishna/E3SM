@@ -139,11 +139,13 @@ class Config {
              R8 &Value                   ///< [out] value of the variable
    );
 
+#ifdef USE_CODIPACK
    /// Retrieves an 8-byte real value from the Config based on name
    /// Returns a non-zero error code if the variable does not exist
    Error get(const std::string &VarName, ///< [in] name of variable to get
              Real &Value                   ///< [out] value of the variable
    );
+#endif
 
    /// Retrieves a logical/boolean value from the Config based on name
    /// Returns a non-zero error code if the variable does not exist
@@ -181,11 +183,13 @@ class Config {
              std::vector<R8> &Values     ///< [out] vector of values to retrieve
    );
 
+#ifdef USE_CODIPACK
    /// Retrieves a vector of CoDiPack Real values from the Config by name
    /// Returns a non-zero error code if the variable does not exist
    Error get(const std::string &VarName, ///< [in] name of vector to get
              std::vector<Real> &Values     ///< [out] vector of values to retrieve
    );
+#endif
 
    /// Retrieves a vector of logical/boolean values from the Config by name
    /// Returns a non-zero error code if the variable does not exist

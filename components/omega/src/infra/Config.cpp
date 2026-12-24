@@ -287,6 +287,7 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
    return Err;
 }
 
+#ifdef USE_CODIPACK
 //------------------------------------------------------------------------------
 // Retrieves an CodiPack real value from the Config based on name
 // Returns a fail error code if the variable does not exist
@@ -306,6 +307,7 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
 
    return Err;
 }
+#endif
 
 //------------------------------------------------------------------------------
 // Retrieves a logical/boolean value from the Config based on name
@@ -548,6 +550,7 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
 
 } // End get R8 vector
 
+#ifdef USE_CODIPACK
 //------------------------------------------------------------------------------
 // Retrieves a vector of CoDiPack Real values from the Config based on name
 // Returns a fail error code if the variable does not exist
@@ -585,6 +588,7 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
    return Err;
 
 } // End get CoDiPack vector
+#endif
 
 //------------------------------------------------------------------------------
 // Retrieves a boolean vector from the Config based on name

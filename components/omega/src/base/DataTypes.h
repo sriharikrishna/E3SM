@@ -53,6 +53,8 @@ using Real = float;
 #else
 using Real = double;
 #endif
+/// Without CoDiPack the passive type is Real itself.
+using PassiveReal = Real;
 #endif
 
 #ifdef USE_CODIPACK
@@ -268,6 +270,37 @@ KOKKOS_INLINE_FUNCTION T castTo(const S &x) {
 using MpiTypes = codi::CoDiMpiTypes<OMEGA::Real>;
 
 inline MpiTypes* mpiTypes;
+#else
+// Without MeDiPack the AMPI_* names used by the AD-capable code map directly
+// onto plain MPI, so the plain build calls exactly the same MPI routines.
+#include <mpi.h>
+#include <utility>
+
+using AMPI_Comm    = MPI_Comm;
+using AMPI_Request = MPI_Request;
+#define AMPI_SUM MPI_SUM
+
+#define OMEGA_AMPI_FORWARD(name)                                       \
+   template <typename... Args> inline int AMPI_##name(Args &&...args) { \
+      return MPI_##name(std::forward<Args>(args)...);                  \
+   }
+OMEGA_AMPI_FORWARD(Init)
+OMEGA_AMPI_FORWARD(Finalize)
+OMEGA_AMPI_FORWARD(Barrier)
+OMEGA_AMPI_FORWARD(Allreduce)
+OMEGA_AMPI_FORWARD(Bcast)
+OMEGA_AMPI_FORWARD(Irecv)
+OMEGA_AMPI_FORWARD(Isend)
+OMEGA_AMPI_FORWARD(Test)
+OMEGA_AMPI_FORWARD(Waitall)
+#undef OMEGA_AMPI_FORWARD
+
+/// MPI datatype of Real (MeDiPack supplies this for the active type).
+struct MpiTypes {
+   MPI_Datatype MPI_TYPE =
+       std::is_same_v<OMEGA::Real, float> ? MPI_FLOAT : MPI_DOUBLE;
+};
+inline MpiTypes *mpiTypes;
 #endif
 
 //===----------------------------------------------------------------------===//

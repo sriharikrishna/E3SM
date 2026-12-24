@@ -22,6 +22,7 @@ int main(int argc, char **argv) {
    int ErrCurr;
    int ErrFinalize;
 
+#ifdef USE_CODIPACK
 #if defined(_GNU_SOURCE) && !defined(__APPLE__)
    // Set OMEGA_NO_FPE_TRAP to run without trapping (e.g. to compare the
    // primal against a non-AD build that has no trap).
@@ -34,6 +35,7 @@ int main(int argc, char **argv) {
    std::cerr << "no support for trapping floating-point exceptions"
 	   << std::endl;
 #endif
+#endif // USE_CODIPACK
 
 
    AMPI_Init(&argc, &argv); // initialize MPI

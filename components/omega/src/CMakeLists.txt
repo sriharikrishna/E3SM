@@ -35,13 +35,26 @@ if(OMEGA_SINGLE_PRECISION)
   )
 endif()
 
-find_package(CoDiPack CONFIG  REQUIRED NO_DEFAULT_PATH
-             NO_CMAKE_ENVIRONMENT_PATH
-             NO_SYSTEM_ENVIRONMENT_PATH
-             NO_CMAKE_PACKAGE_REGISTRY
-             NO_CMAKE_BUILDS_PATH
-             NO_CMAKE_SYSTEM_PATH
-             NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
+# Algorithmic differentiation (CoDiPack forward mode, MeDiPack for MPI).
+# Off by default; giving CoDiPack_DIR turns it on unless set explicitly.
+if(DEFINED CoDiPack_DIR)
+  set(_omega_ad_default ON)
+else()
+  set(_omega_ad_default OFF)
+endif()
+option(OMEGA_ENABLE_CODIPACK
+       "Build Omega with CoDiPack active Real (requires MeDiPack)"
+       ${_omega_ad_default})
+
+if(OMEGA_ENABLE_CODIPACK)
+  find_package(CoDiPack CONFIG  REQUIRED NO_DEFAULT_PATH
+               NO_CMAKE_ENVIRONMENT_PATH
+               NO_SYSTEM_ENVIRONMENT_PATH
+               NO_CMAKE_PACKAGE_REGISTRY
+               NO_CMAKE_BUILDS_PATH
+               NO_CMAKE_SYSTEM_PATH
+               NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
+endif()
 
 if(CoDiPack_FOUND)
   target_compile_definitions(
@@ -50,18 +63,19 @@ if(CoDiPack_FOUND)
       USE_CODIPACK=1
   )
   target_link_libraries(OmegaLibFlags INTERFACE CoDiPack)
-  #target_link_libraries(OmegaLibFlags PUBLIC CoDiPack)
 endif()
 
 find_package(MPI REQUIRED)
 
-find_package(MeDiPack CONFIG  REQUIRED NO_DEFAULT_PATH
-             NO_CMAKE_ENVIRONMENT_PATH
-             NO_SYSTEM_ENVIRONMENT_PATH
-             NO_CMAKE_PACKAGE_REGISTRY
-             NO_CMAKE_BUILDS_PATH
-             NO_CMAKE_SYSTEM_PATH
-             NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
+if(OMEGA_ENABLE_CODIPACK)
+  find_package(MeDiPack CONFIG  REQUIRED NO_DEFAULT_PATH
+               NO_CMAKE_ENVIRONMENT_PATH
+               NO_SYSTEM_ENVIRONMENT_PATH
+               NO_CMAKE_PACKAGE_REGISTRY
+               NO_CMAKE_BUILDS_PATH
+               NO_CMAKE_SYSTEM_PATH
+               NO_CMAKE_SYSTEM_PACKAGE_REGISTRY)
+endif()
 
 if(MeDiPack_FOUND)
   target_compile_definitions(

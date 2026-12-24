@@ -298,7 +298,10 @@ void Tendencies::readConfig(Config *OmegaConfig ///< [in] Omega config
        Err, "Tendencies: BottomDragTendency Type not found in TendConfig");
 
    Real BottomDragCoeff = 0.0_Real;
+#ifdef USE_CODIPACK
+   // Forward-mode seed: tangents are d/d(BottomDragCoeff).
    BottomDragCoeff.setGradient(1.0);
+#endif
    Err += BottomDragConfig.get("BottomDragCoeff", BottomDragCoeff);
    CHECK_ERROR_ABORT(Err, "Tendencies: BottomDragTendency BottomDragCoeff not "
                           "found in TendConfig");
@@ -309,7 +312,7 @@ void Tendencies::readConfig(Config *OmegaConfig ///< [in] Omega config
                   BottomDragType);
    }
 
-   this->ExplicitBottomDrag.Coeff = BottomDragCoeff;
+   this->ExplicitBottomDrag.Coeff              = BottomDragCoeff;
    this->VMix->VelVertMixSetup.BottomDragCoeff = BottomDragCoeff;
 
    if (BottomDragTendencyEnabled) {

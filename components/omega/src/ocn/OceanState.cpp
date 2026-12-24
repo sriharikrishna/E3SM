@@ -225,7 +225,9 @@ OceanState::~OceanState() {
    FieldGroup::destroy(StateGroupName);
    Field::destroy(PseudoThicknessFldName);
    Field::destroy(NormalVelocityFldName);
+#ifdef USE_CODIPACK
    Field::destroy(NormalVelocity_dx_FldName);
+#endif
    if (UseModeSplit) {
       Field::destroy(NormalBaroclinicVelocityFldName);
       Field::destroy(NormalBarotropicVelocityFldName);
@@ -258,7 +260,9 @@ void OceanState::defineFields() {
 
    PseudoThicknessFldName           = "PseudoThickness";
    NormalVelocityFldName            = "NormalVelocity";
+#ifdef USE_CODIPACK
    NormalVelocity_dx_FldName = "NormalVelocity_dx";
+#endif
    NormalBaroclinicVelocityFldName  = "NormalBaroclinicVelocity";
    NormalBarotropicVelocityFldName  = "NormalBarotropicVelocity";
    BarotropicPressureAnomalyFldName = "BarotropicPressureAnomaly";
@@ -266,7 +270,9 @@ void OceanState::defineFields() {
    if (Name != "Default") {
       PseudoThicknessFldName.append(Name);
       NormalVelocityFldName.append(Name);
+#ifdef USE_CODIPACK
       NormalVelocity_dx_FldName.append(Name);
+#endif
       NormalBaroclinicVelocityFldName.append(Name);
       NormalBarotropicVelocityFldName.append(Name);
       BarotropicPressureAnomalyFldName.append(Name);
@@ -287,6 +293,7 @@ void OceanState::defineFields() {
                      NDims,   // number of dimensions
                      DimNames // dimension names
        );
+#ifdef USE_CODIPACK
    auto NormalVelocity_dx_Field =
        Field::create(NormalVelocity_dx_FldName,               // field name
                      "derivative Velocity component normal to edge", // long Name
@@ -298,6 +305,7 @@ void OceanState::defineFields() {
                      NDims,     // number of dimensions
                      DimNames   // dimension names
        );
+#endif
 
    DimNames[0] = "NCells";
    auto PseudoThicknessField =
@@ -366,7 +374,9 @@ void OceanState::defineFields() {
    const I4 TimeIndex = getTimeIndex(0);
 
    NormalVelocityField->attachData<Array2DReal>(NormalVelocity[TimeIndex]);
+#ifdef USE_CODIPACK
    NormalVelocity_dx_Field->attachData<Array2DReal>(NormalVelocity[TimeIndex]);
+#endif
    PseudoThicknessField->attachData<Array2DReal>(PseudoThickness[TimeIndex]);
 
    if (UseModeSplit) {
@@ -481,6 +491,7 @@ OceanState::getBarotropicPressureAnomalyH(const I4 TimeLevel) const {
    return BarotropicPressureAnomalyH[TimeIndex];
 }
 
+#ifdef USE_CODIPACK
 //------------------------------------------------------------------------------
 // Get normal velocity derivative host array
 I4 OceanState::getNormalVelocity_dx_H(HostArray2DReal &NormVel_dx_H,
@@ -503,6 +514,7 @@ I4 OceanState::getNormalVelocity_dx(Array2DReal &NormVel_dx,
 
    return Err;
 }
+#endif
 
 //------------------------------------------------------------------------------
 // Perform copy to device for state variables
@@ -594,8 +606,10 @@ void OceanState::updateTimeLevels() {
    // just-computed state with fill values; this is a pointer update only.
    Field::attachFieldData<Array2DReal>(NormalVelocityFldName,
                                        NormalVelocity[CurTimeIndex], false);
+#ifdef USE_CODIPACK
    Field::attachFieldData<Array2DReal>(NormalVelocity_dx_FldName,
                                        NormalVelocity[CurTimeIndex], false);
+#endif
    Field::attachFieldData<Array2DReal>(PseudoThicknessFldName,
                                        PseudoThickness[CurTimeIndex], false);
    if (UseModeSplit) {

@@ -134,8 +134,8 @@ void ManufacturedSolution::ManufacturedThicknessTendency::operator()(
 
    parallelFor(
        {Mesh->NCellsAll, NVertLayers}, KOKKOS_LAMBDA(int ICell, int KLevel) {
-          R8 X     = XCell(ICell).getValue();
-          R8 Y     = YCell(ICell).getValue();
+          R8 X     = passive(XCell(ICell));
+          R8 Y     = passive(YCell(ICell));
           R8 Phase = LocKx * X + LocKy * Y - LocAngFreq * ElapsedTimeSec;
           ThicknessTend(ICell, KLevel) +=
               LocEta0 *
@@ -183,8 +183,8 @@ void ManufacturedSolution::ManufacturedVelocityTendency::operator()(
 
    parallelFor(
        {Mesh->NEdgesAll, NVertLayers}, KOKKOS_LAMBDA(int IEdge, int KLevel) {
-          R8 X = XEdge(IEdge).getValue();
-          R8 Y = YEdge(IEdge).getValue();
+          R8 X = passive(XEdge(IEdge));
+          R8 Y = passive(YEdge(IEdge));
 
           R8 Phase       = LocKx * X + LocKy * Y - LocAngFreq * ElapsedTimeSec;
           R8 SourceTerm0 = LocAngFreq * sin(Phase) - 0.5_Real * LocEta0 *

@@ -1190,6 +1190,7 @@ void IOStream::writeFieldData(
    void *FillValPtr;
 
    auto copy_view_to_arr = [&FieldName](auto &d, const auto v, int ind, auto &&...R) {
+#ifdef USE_CODIPACK
       if constexpr(std::is_same_v<std::remove_reference_t<decltype(v(R...))>, Real>) {
 	 if(FieldName == "NormalVelocity") {
 	    Real &x = v(R...);
@@ -1202,7 +1203,9 @@ void IOStream::writeFieldData(
 	 }
 	 else d[ind] = getval<decltype(d[ind])>(v(R...));
       }
-      else d[ind] = getval<decltype(d[ind])>(v(R...));
+      else
+#endif
+      d[ind] = getval<decltype(d[ind])>(v(R...));
    };
 
    switch (MyType) {
@@ -1958,12 +1961,16 @@ IO::IODataType IOStream::getFieldIOType(
       ReturnType = IO::IOTypeR4;
       break;
    case ArrayDataType::R8:
+#ifndef USE_CODIPACK
+   case ArrayDataType::Real:
+#endif
       if (ReducePrecision and !FieldPtr->retainPrecision()) {
          ReturnType = IO::IOTypeR4;
       } else {
          ReturnType = IO::IOTypeR8;
       }
       break;
+#ifdef USE_CODIPACK
    case ArrayDataType::Real:
       // The Real IO buffer holds PassiveReal, so a single-precision build
       // (PassiveReal = R4) must use R4 here to match the buffer size.
@@ -1974,6 +1981,7 @@ IO::IODataType IOStream::getFieldIOType(
          ReturnType = IO::IOTypeR8;
       }
       break;
+#endif
    default:
       std::string FieldName = FieldPtr->getName();
       ABORT_ERROR("IOStream getIOType: "
