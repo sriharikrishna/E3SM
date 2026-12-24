@@ -46,7 +46,15 @@ using PassiveReal = float;
 #else
 using PassiveReal = double;
 #endif
+#ifdef OMEGA_AD_REVERSE
+/// Reverse mode: Jacobian tape with linear index management. Linear
+/// indices stay valid when active values are copied bytewise (halo
+/// buffers, Kokkos deep copies); index-reuse tapes would not.
+using Real = codi::RealReverseGen<PassiveReal>;
+#else
+#define OMEGA_AD_FORWARD 1
 using Real = codi::RealForwardGen<PassiveReal, PassiveReal>;
+#endif
 #else
 #ifdef OMEGA_SINGLE_PRECISION
 using Real = float;

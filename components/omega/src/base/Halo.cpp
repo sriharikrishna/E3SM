@@ -682,8 +682,10 @@ void Halo::startReceives(const bool UseDevBuffer) {
          }
 
          IErr[INghbr] =
+             // Tag 0 as in startSends (not MPI_ANY_TAG): the reverse-mode
+             // MeDiPack sends adjoints back with the receive's tag
              AMPI_Irecv(static_cast<HaloBufReal *>(DataPtr), BufferSize, haloBufMPIType(), LocNeighbor.TaskID,
-                       MPI_ANY_TAG, MyComm, &LocNeighbor.RReq);
+                       0, MyComm, &LocNeighbor.RReq);
          if (IErr[INghbr] != 0)
             RecvErr += Error(ErrorCode::Fail,
                              "Halo::startReceives: "

@@ -1,8 +1,14 @@
-//===-- Test driver for CoDiPack forward-mode derivatives --------*- C++ -*-===//
+//===-- Test driver for CoDiPack derivatives -------------------*- C++ -*-===//
 //
-// Checks that derivatives (tangents) computed by the CoDiPack build of Omega
-// are correct. Built only when CoDiPack is found (USE_CODIPACK), where
-// Real = codi::RealForwardGen<PassiveReal, PassiveReal>.
+// Checks that derivatives computed by the CoDiPack build of Omega are
+// correct. Built only when CoDiPack is found (USE_CODIPACK), in either mode:
+//  - Forward (OMEGA_AD_FORWARD): Real = codi::RealForwardGen; tangents are
+//    seeded and read directly.
+//  - Reverse (OMEGA_AD_REVERSE): Real = codi::RealReverseGen; each check
+//    records a tape, replays it forward (evaluateForward) to get the same
+//    tangents, and runs it backward with random output weights w; the
+//    adjoint must satisfy <J d, w> = <d, J^T w> (dot test), summed over all
+//    MPI tasks, so the reverse halo exchange and reductions are checked too.
 //
 //  1. Scalar math: tangents of the Kokkos/CoDiPack math overloads inside a
 //     Kokkos kernel against analytic derivatives; passive() drops the
@@ -28,9 +34,9 @@
 //  - Convective, shear and KPP mixing coefficients: threshold switches
 //    (piecewise smooth), disabled in test 6b.
 //
-// Note: Tendencies::readConfig seeds BottomDragCoeff with gradient 1 (the
-// collaborator's hard-wired derivative seed); tests that seed the state set
-// that gradient to 0 first.
+// Note: in forward mode Tendencies::readConfig seeds BottomDragCoeff with
+// gradient 1 (the collaborator's hard-wired derivative seed); tests that seed
+// the state remove that seed first (clearSeed).
 //
 //===-----------------------------------------------------------------------===//
 
@@ -63,6 +69,7 @@
 #include "VertMix.h"
 #include "mpi.h"
 
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <vector>
@@ -110,24 +117,32 @@ PassiveReal globalMax(PassiveReal X) {
    return G;
 }
 
-// Flattened host copy of the values (Grad = false) or tangents of a Real view
-template <class V> HostVec getFlat(const V &A, bool Grad) {
+// Flattened host copy of the values of a Real view
+template <class V> HostVec getFlat(const V &A) {
    auto H = createHostMirrorCopy(A);
    HostVec Out(H.span());
    for (size_t I = 0; I < H.span(); ++I)
-      Out[I] = Grad ? H.data()[I].getGradient() : H.data()[I].getValue();
+      Out[I] = H.data()[I].getValue();
    return Out;
 }
 
-// Set values and tangents (zero if Grad is null) of a Real view
-template <class V>
-void setFlat(const V &A, const HostVec &Val, const HostVec *Grad) {
+// Set the values of a Real view, without derivative (zero tangent in forward
+// mode; passive, i.e. not on the tape, in reverse mode)
+template <class V> void setFlat(const V &A, const HostVec &Val) {
    auto H = createHostMirrorCopy(A);
-   for (size_t I = 0; I < H.span(); ++I) {
-      H.data()[I].setValue(Val[I]);
-      H.data()[I].setGradient(Grad ? (*Grad)[I] : 0.0);
-   }
+   for (size_t I = 0; I < H.span(); ++I)
+      H.data()[I] = Val[I];
    deepCopy(A, H);
+}
+
+// Remove a derivative seed from a persistent Real (forward mode only; in
+// reverse mode a value is active only while a tape records)
+void clearSeed(Real &X) {
+#ifdef OMEGA_AD_FORWARD
+   X.setGradient(0.0);
+#else
+   X = X.getValue();
+#endif
 }
 
 // Horizontal index and layer of flat entry I of a rank-2 (NHoriz, NVert) or
@@ -167,6 +182,243 @@ ActiveRange edgeRange() {
            createHostMirrorCopy(VCoord->MinLayerEdgeBot),
            createHostMirrorCopy(VCoord->MaxLayerEdgeTop)};
 }
+
+// Tangent checks are asserted in forward mode. In reverse mode tangent(I)
+// comes from replaying the tape forward (evaluateForward), which is wrong
+// across MeDiPack communication (halo exchange, Allreduce) with this
+// CoDiPack/MeDiPack version, while the reverse sweep is right; reverse mode
+// asserts the adjoint checks (checkAdjoint) instead.
+#ifdef OMEGA_AD_FORWARD
+constexpr bool CheckTangents = true;
+#else
+constexpr bool CheckTangents = false;
+#endif
+
+// One directional derivative of a computation, in either AD mode.
+// Usage: create, call input() for every seeded value, run the computation,
+// call output() for every result, then finish(); then compare tangent(I)
+// (= J d for output I) or call checkAdjoint() with reference tangents.
+// Forward mode: input() seeds tangents, output() reads them, finish() logs
+// <J d, w> for weights w on the outputs, so the reverse build can be checked
+// against it (same d, w and decomposition).
+// Reverse mode: the constructor starts recording, input() registers tape
+// inputs, output() records the output identifiers. finish() stops
+// recording and runs the tape backward with the weights w on the outputs:
+// x_bar = J^T w, logged as <d, J^T w>. It then replays the tape forward with
+// the seeds (evaluateForward) to fill tangent(I) and reports the dot test
+// <J d, w> = <d, J^T w>. checkAdjoint(Ref) checks <d, J^T w> = <Ref, w>.
+// Weights are nonzero only where the output's ActiveRange (if any) contains
+// the entry, so fill values in inactive layers do not enter.
+// finish() and checkAdjoint() are collective (MPI).
+class Directional {
+ public:
+   Directional() {
+#ifdef OMEGA_AD_REVERSE
+      auto &Tape = Real::getTape();
+      Tape.reset();
+      Tape.setActive();
+#endif
+   }
+
+#ifdef OMEGA_AD_REVERSE
+   ~Directional() { Real::getTape().setPassive(); }
+#endif
+
+   // Set view A to values Val with seed direction D on every entry
+   template <class V>
+   void input(const V &A, const HostVec &Val, const HostVec &D) {
+      auto H = createHostMirrorCopy(A);
+      for (size_t I = 0; I < H.span(); ++I) {
+         H.data()[I] = Val[I];
+         input(H.data()[I], D[I]);
+      }
+      deepCopy(A, H);
+   }
+
+   // Seed scalar X (keeps its value) with direction D
+   void input(Real &X, PassiveReal D) {
+#ifdef OMEGA_AD_FORWARD
+      X.setGradient(D);
+#else
+      Real::getTape().registerInput(X);
+      InIds.push_back(X.getIdentifier());
+      InDir.push_back(D);
+#endif
+   }
+
+   // Every entry of view A is an output (weighted where R contains it, or
+   // everywhere without R); returns the output number
+   template <class V>
+   size_t output(const V &A, const ActiveRange *R = nullptr) {
+      auto H        = createHostMirrorCopy(A);
+      const size_t J = newOutput(H.span());
+      for (size_t I = 0; I < H.span(); ++I) {
+         bool Used = true;
+         if (R) {
+            I4 IHoriz, K, Var;
+            splitIndex(A, I, IHoriz, K, Var);
+            Used = R->contains(IHoriz, K);
+         }
+         record(H.data()[I], J, I, Used);
+      }
+      return J;
+   }
+
+   // Scalar output
+   size_t output(Real &X) {
+      const size_t J = newOutput(1);
+      record(X, J, 0, true);
+      return J;
+   }
+
+   int finish(const std::string &Label) {
+      int Err = 0;
+      this->Label = Label;
+#ifdef OMEGA_AD_FORWARD
+      const PassiveReal Dot = weightedSum(Outs);
+      LOG_INFO("DerivativeTest: {}: <J d, w> = {:.16e}", Label, Dot);
+#else
+      auto &Tape = Real::getTape();
+      Tape.setPassive();
+
+      // Reverse sweep: x_bar = J^T w
+      Tape.clearAdjoints();
+      for (size_t J = 0; J < Outs.size(); ++J)
+         for (size_t I = 0; I < Outs[J].size(); ++I)
+            if (OutIds[J][I] != 0 && Wts[J][I] != 0)
+               Tape.gradient(OutIds[J][I]) += Wts[J][I];
+      Tape.evaluate();
+      PassiveReal Loc[2] = {0, 0};
+      for (size_t I = 0; I < InIds.size(); ++I) {
+         Loc[0] += InDir[I] * Tape.gradient(InIds[I]);
+         Loc[1] += std::abs(InDir[I] * Tape.gradient(InIds[I]));
+      }
+      PassiveReal Glob[2];
+      MPI_Allreduce(Loc, Glob, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      AdjDot  = Glob[0];
+      AdjNorm = Glob[1];
+      LOG_INFO("DerivativeTest: {}: <d, J^T w> = {:.16e}", Label, AdjDot);
+
+      // Forward replay: tangents J d
+      Tape.clearAdjoints();
+      for (size_t I = 0; I < InIds.size(); ++I)
+         Tape.gradient(InIds[I]) = InDir[I];
+      Tape.evaluateForward();
+      for (size_t J = 0; J < Outs.size(); ++J)
+         for (size_t I = 0; I < Outs[J].size(); ++I)
+            Outs[J][I] =
+                OutIds[J][I] != 0 ? Tape.gradient(OutIds[J][I]) : 0.0;
+      Tape.reset();
+
+      const PassiveReal Replay = weightedSum(Outs);
+      const PassiveReal Rel    = relErr(Replay, Norm, AdjDot, AdjNorm);
+      LOG_INFO("DerivativeTest: {}: replay dot test <J d, w> = {:.16e}, "
+               "rel diff {:.1e}",
+               Label, Replay, Rel);
+#endif
+      return Err;
+   }
+
+   // Reverse mode: the adjoint must reproduce <Ref, w> for reference
+   // tangents Ref (one per output, same order), to relative tolerance Tol
+   // (relative to sum |Ref w|). With Base, only the part of the map beyond
+   // Base is checked: <d, J^T w> - <Base, w> against <Ref - Base, w> (for a
+   // time step whose identity part would hide errors). No-op in forward mode.
+   int checkAdjoint(const std::vector<HostVec> &Ref, PassiveReal Tol,
+                    const std::vector<HostVec> *Base = nullptr) {
+      int Err = 0;
+#ifdef OMEGA_AD_REVERSE
+      PassiveReal Adj = AdjDot;
+      std::vector<HostVec> Diff = Ref;
+      if (Base) {
+         Adj -= weightedSum(*Base);
+         for (size_t J = 0; J < Diff.size(); ++J)
+            for (size_t I = 0; I < Diff[J].size(); ++I)
+               Diff[J][I] -= (*Base)[J][I];
+      }
+      const PassiveReal RefDot = weightedSum(Diff);
+      const PassiveReal Rel    = relErr(RefDot, Norm, Adj, 0.0);
+      if (!(Rel <= Tol)) {
+         Err++;
+         LOG_ERROR("DerivativeTest: {}: adjoint <d, J^T w> {} vs reference "
+                   "<Ref, w> {}: rel diff {} FAIL",
+                   Label, Adj, RefDot, Rel);
+      } else {
+         LOG_INFO("DerivativeTest: {}: adjoint vs reference: rel diff "
+                  "{:.3e} PASS",
+                  Label, Rel);
+      }
+#endif
+      return Err;
+   }
+
+   const HostVec &tangent(size_t I) const { return Outs[I]; }
+
+   // Reverse mode: <d, J^T w> after finish()
+   PassiveReal adjointDot() const { return AdjDot; }
+
+   // Weight of entry I of output J (zero if not Used); the same weights in
+   // both modes and in hand-written reverse sweeps
+   static PassiveReal outputWeight(size_t I, size_t J, bool Used) {
+      int Rank = 0;
+      MPI_Comm_rank(MPI_COMM_WORLD, &Rank);
+      return Used ? weight(I, J, Rank) - 1.0 : 0.0;
+   }
+
+ private:
+   size_t newOutput(size_t N) {
+      Outs.emplace_back(N, 0.0);
+      Wts.emplace_back(N, 0.0);
+#ifdef OMEGA_AD_REVERSE
+      OutIds.emplace_back(N, 0);
+#endif
+      return Outs.size() - 1;
+   }
+
+   void record(Real &X, size_t J, size_t I, bool Used) {
+      Wts[J][I] = outputWeight(I, J, Used);
+#ifdef OMEGA_AD_FORWARD
+      Outs[J][I] = X.getGradient();
+#else
+      OutIds[J][I] = X.getIdentifier();
+#endif
+   }
+
+   // Global sum of w * T over all outputs; also sets Norm = sum |w * T|
+   PassiveReal weightedSum(const std::vector<HostVec> &T) {
+      PassiveReal Loc[2] = {0, 0};
+      for (size_t J = 0; J < T.size(); ++J) {
+         for (size_t I = 0; I < T[J].size(); ++I) {
+            if (Wts[J][I] == 0)
+               continue;
+            Loc[0] += Wts[J][I] * T[J][I];
+            Loc[1] += std::abs(Wts[J][I] * T[J][I]);
+         }
+      }
+      PassiveReal Glob[2];
+      MPI_Allreduce(Loc, Glob, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      Norm = Glob[1];
+      return Glob[0];
+   }
+
+   // |X - Y| relative to the larger of the two sums of |terms| (the dot
+   // products themselves may cancel)
+   static PassiveReal relErr(PassiveReal X, PassiveReal XNorm, PassiveReal Y,
+                             PassiveReal YNorm) {
+      const PassiveReal Scale = std::max(XNorm, YNorm);
+      return Scale > 0 ? std::abs(X - Y) / Scale : std::abs(X - Y);
+   }
+
+   std::string Label;
+   std::vector<HostVec> Outs, Wts;
+   PassiveReal AdjDot = 0, AdjNorm = 0, Norm = 0;
+#ifdef OMEGA_AD_REVERSE
+   std::vector<Real::Identifier> InIds;
+   HostVec InDir;
+   std::vector<std::vector<Real::Identifier>> OutIds;
+#endif
+};
+
 
 // Relative max-norm difference of AD and reference tangents over owned
 // entries in active layers: max|AD - Ref| / max|AD|, reduced over all tasks.
@@ -393,12 +645,14 @@ int testScalarMath() {
 
    constexpr int NF     = 23;
    const PassiveReal X0 = 0.7;
+   Array1DReal XV("ScalarMathX", 1);
    Array1DReal Y("ScalarMathY", NF);
 
+   Directional D;
+   D.input(XV, HostVec{X0}, HostVec{1.0});
    parallelFor(
        {1}, KOKKOS_LAMBDA(int) {
-          Real X = X0;
-          X.setGradient(1.0);
+          Real X = XV(0);
           Y(0)  = Kokkos::sqrt(X);
           Y(1)  = Kokkos::exp(X);
           Y(2)  = Kokkos::log(X);
@@ -457,16 +711,19 @@ int testScalarMath() {
                             "acos",     "fmax",     "passive",  "castTo<Real>",
                             "castTo<R8>", "erfc",   "x*x/(1+x)"};
 
-   HostVec Grad = getFlat(Y, true);
+   const size_t IY = D.output(Y);
+   Err += D.finish("scalar math");
+   Err += D.checkAdjoint({HostVec(Expected, Expected + NF)}, 1e-13);
+   const HostVec &Grad = D.tangent(IY);
    for (int I = 0; I < NF; ++I) {
       const PassiveReal Tol = 1e-14 * std::max(1.0, std::abs(Expected[I]));
-      if (std::abs(Grad[I] - Expected[I]) > Tol) {
+      if (CheckTangents && std::abs(Grad[I] - Expected[I]) > Tol) {
          Err++;
          LOG_ERROR("DerivativeTest: scalar {} tangent {} expected {} FAIL",
                    Names[I], Grad[I], Expected[I]);
       }
    }
-   if (Err == 0)
+   if (Err == 0 && CheckTangents)
       LOG_INFO("DerivativeTest: scalar math tangents ({} functions) PASS", NF);
    return Err;
 }
@@ -486,26 +743,36 @@ int testHaloTangents() {
    const auto CellH = DefDecomp->CellIDH;
 
    Array2DReal A("HaloTangentTest", Mesh->NCellsSize, NK);
-   auto AH = createHostMirrorCopy(A);
+   HostVec Val(A.span()), Dir(A.span());
    for (I4 ICell = 0; ICell < Mesh->NCellsSize; ++ICell) {
       for (I4 K = 0; K < NK; ++K) {
-         const bool Owned = ICell < NOwned;
-         AH(ICell, K).setValue(Owned ? CellH(ICell) : -1.0);
-         AH(ICell, K).setGradient(Owned ? 0.5 * CellH(ICell) + K : -1.0);
+         const bool Owned    = ICell < NOwned;
+         Val[ICell * NK + K] = Owned ? CellH(ICell) : -1.0;
+         Dir[ICell * NK + K] = Owned ? 0.5 * CellH(ICell) + K : -1.0;
       }
    }
-   deepCopy(A, AH);
+   Directional D;
+   D.input(A, Val, Dir);
 
    DefHalo->exchangeFullArrayHalo(A, OnCell);
 
-   AH          = createHostMirrorCopy(A);
+   const size_t IA = D.output(A);
+   Err += D.finish("halo exchange");
+   HostVec Ref = Dir;
+   for (I4 ICell = NOwned; ICell < NAll; ++ICell)
+      for (I4 K = 0; K < NK; ++K)
+         Ref[ICell * NK + K] = 0.5 * CellH(ICell) + K;
+   Err += D.checkAdjoint({Ref}, 1e-14);
+   const HostVec AVal = getFlat(A);
+   const HostVec &AGrad = D.tangent(IA);
    I4 LocNBad  = 0;
    I4 LocNHalo = 0;
    for (I4 ICell = NOwned; ICell < NAll; ++ICell) {
       for (I4 K = 0; K < NK; ++K) {
          ++LocNHalo;
-         if (AH(ICell, K).getValue() != CellH(ICell) ||
-             AH(ICell, K).getGradient() != 0.5 * CellH(ICell) + K)
+         if (AVal[ICell * NK + K] != CellH(ICell) ||
+             (CheckTangents &&
+              AGrad[ICell * NK + K] != 0.5 * CellH(ICell) + K))
             ++LocNBad;
       }
    }
@@ -513,12 +780,14 @@ int testHaloTangents() {
    MPI_Allreduce(&LocNBad, &NBad, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
    MPI_Allreduce(&LocNHalo, &NHalo, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD);
 
-   if (NBad > 0 || NHalo == 0) {
+   if (NBad > 0 || NHalo == 0 || Err > 0) {
       Err++;
-      LOG_ERROR("DerivativeTest: halo tangents wrong in {} of {} entries FAIL",
+      LOG_ERROR("DerivativeTest: halo values/derivatives wrong in {} of {} "
+                "entries FAIL",
                 NBad, NHalo);
    } else {
-      LOG_INFO("DerivativeTest: halo exchange tangents ({} halo entries) PASS",
+      LOG_INFO("DerivativeTest: halo exchange derivatives ({} halo entries) "
+               "PASS",
                NHalo);
    }
    return Err;
@@ -537,44 +806,52 @@ int testGlobalSumTangents() {
 
    // Array sum: value 1 and tangent = global cell ID on every owned cell
    Array1DReal B("GlobalSumTangentTest", NOwned);
-   auto BH = createHostMirrorCopy(B);
+   HostVec Ones(NOwned, 1.0), IDs(NOwned);
    I8 LocIDSum = 0;
    for (I4 ICell = 0; ICell < NOwned; ++ICell) {
-      BH(ICell).setValue(1.0);
-      BH(ICell).setGradient(CellH(ICell));
+      IDs[ICell] = CellH(ICell);
       LocIDSum += CellH(ICell);
    }
-   deepCopy(B, BH);
+   Directional D;
+   D.input(B, Ones, IDs);
 
    I8 IDSum = 0, NCells = 0, LocNCells = NOwned;
    MPI_Allreduce(&LocIDSum, &IDSum, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
    MPI_Allreduce(&LocNCells, &NCells, 1, MPI_INT64_T, MPI_SUM, MPI_COMM_WORLD);
 
-   const Real Sum = globalSum(B, Comm);
-   if (Sum.getValue() != static_cast<PassiveReal>(NCells) ||
-       Sum.getGradient() != static_cast<PassiveReal>(IDSum)) {
-      Err++;
-      LOG_ERROR("DerivativeTest: globalSum array value {} tangent {}, "
-                "expected {} {} FAIL",
-                Sum.getValue(), Sum.getGradient(), NCells, IDSum);
-   }
+   Real Sum = globalSum(B, Comm);
 
    // Scalar sum: tangent = rank + 1
    int Rank = 0, NRanks = 1;
    MPI_Comm_rank(Comm, &Rank);
    MPI_Comm_size(Comm, &NRanks);
    Real S = 2.0;
-   S.setGradient(Rank + 1);
-   const Real SSum = globalSum(S, Comm);
+   D.input(S, Rank + 1);
+   Real SSum = globalSum(S, Comm);
+
+   const size_t ISum = D.output(Sum), ISSum = D.output(SSum);
+   Err += D.finish("globalSum");
+   Err += D.checkAdjoint({HostVec{static_cast<PassiveReal>(IDSum)},
+                          HostVec{0.5 * NRanks * (NRanks + 1)}},
+                         1e-14);
+   const PassiveReal SumGrad = D.tangent(ISum)[0];
+   const PassiveReal SSumGrad = D.tangent(ISSum)[0];
+   if (Sum.getValue() != static_cast<PassiveReal>(NCells) ||
+       (CheckTangents && SumGrad != static_cast<PassiveReal>(IDSum))) {
+      Err++;
+      LOG_ERROR("DerivativeTest: globalSum array value {} tangent {}, "
+                "expected {} {} FAIL",
+                Sum.getValue(), SumGrad, NCells, IDSum);
+   }
    if (SSum.getValue() != 2.0 * NRanks ||
-       SSum.getGradient() != 0.5 * NRanks * (NRanks + 1)) {
+       (CheckTangents && SSumGrad != 0.5 * NRanks * (NRanks + 1))) {
       Err++;
       LOG_ERROR("DerivativeTest: globalSum scalar value {} tangent {} FAIL",
-                SSum.getValue(), SSum.getGradient());
+                SSum.getValue(), SSumGrad);
    }
 
    if (Err == 0)
-      LOG_INFO("DerivativeTest: globalSum tangents (array, scalar) PASS");
+      LOG_INFO("DerivativeTest: globalSum derivatives (array, scalar) PASS");
    return Err;
 }
 
@@ -591,38 +868,52 @@ int testBroadcastTangents() {
    const int Root = NRanks - 1; // not the master task, to test RankBcast
 
    // Root holds (value 3, tangent 7); the others hold (-1, -1)
+   Directional D;
    Real S = (Rank == Root) ? 3.0 : -1.0;
-   S.setGradient((Rank == Root) ? 7.0 : -1.0);
+   D.input(S, (Rank == Root) ? 7.0 : -1.0);
    Broadcast(S, Root);
-   if (S.getValue() != 3.0 || S.getGradient() != 7.0) {
-      Err++;
-      printf("%d: DerivativeTest: Broadcast scalar got value %g tangent %g, "
-             "expected 3 7 FAIL\n",
-             Rank, (double)S.getValue(), (double)S.getGradient());
-   }
 
    // Vector: root holds value I, tangent 10 + I
    const int N = 5;
    std::vector<Real> V(N);
    for (int I = 0; I < N; ++I) {
       V[I] = (Rank == Root) ? Real(I) : Real(-1.0);
-      V[I].setGradient((Rank == Root) ? 10.0 + I : -1.0);
+      D.input(V[I], (Rank == Root) ? 10.0 + I : -1.0);
    }
    Broadcast(V, Root);
+
+   const size_t IS = D.output(S);
+   std::vector<size_t> IV(N);
+   for (int I = 0; I < N; ++I)
+      IV[I] = D.output(V[I]);
+   int DotErr = D.finish("Broadcast");
+   std::vector<HostVec> Ref{HostVec{7.0}};
+   for (int I = 0; I < N; ++I)
+      Ref.push_back(HostVec{10.0 + I});
+   DotErr += D.checkAdjoint(Ref, 1e-14);
+
+   if (S.getValue() != 3.0 || (CheckTangents && D.tangent(IS)[0] != 7.0)) {
+      Err++;
+      printf("%d: DerivativeTest: Broadcast scalar got value %g tangent %g, "
+             "expected 3 7 FAIL\n",
+             Rank, (double)S.getValue(), (double)D.tangent(IS)[0]);
+   }
    for (int I = 0; I < N; ++I) {
-      if (V[I].getValue() != I || V[I].getGradient() != 10.0 + I) {
+      if (V[I].getValue() != I ||
+          (CheckTangents && D.tangent(IV[I])[0] != 10.0 + I)) {
          Err++;
          printf("%d: DerivativeTest: Broadcast vector [%d] got value %g "
                 "tangent %g FAIL\n",
-                Rank, I, (double)V[I].getValue(), (double)V[I].getGradient());
+                Rank, I, (double)V[I].getValue(), (double)D.tangent(IV[I])[0]);
          break;
       }
    }
 
    int ErrAll = 0;
    MPI_Allreduce(&Err, &ErrAll, 1, MPI_INT, MPI_SUM, Comm);
+   ErrAll += DotErr;
    if (ErrAll == 0) {
-      LOG_INFO("DerivativeTest: Broadcast tangents (scalar, vector) PASS");
+      LOG_INFO("DerivativeTest: Broadcast derivatives (scalar, vector) PASS");
    } else {
       LOG_ERROR("DerivativeTest: Broadcast tangents FAIL on {} checks", ErrAll);
    }
@@ -643,9 +934,8 @@ StateArrays getState() {
            Tracers::getAll(0)};
 }
 
-// Compute all tendencies; return values (Grad = false) or tangents
-void computeTendencies(bool Grad, HostVec &HTend, HostVec &UTend,
-                       HostVec &TrTend) {
+// Compute all tendencies; return their values
+void computeTendencies(HostVec &HTend, HostVec &UTend, HostVec &TrTend) {
    auto *Tend           = Tendencies::getDefault();
    const auto *State    = OceanState::getDefault();
    const auto *AuxState = AuxiliaryState::getDefault();
@@ -660,9 +950,9 @@ void computeTendencies(bool Grad, HostVec &HTend, HostVec &UTend,
    Tend->computeAllTendencies(State, AuxState, TrArray, 0, 0, 0, Time,
                               Interval);
 
-   HTend  = getFlat(Tend->PseudoThicknessTend, Grad);
-   UTend  = getFlat(Tend->NormalVelocityTend, Grad);
-   TrTend = getFlat(Tend->TracerTend, Grad);
+   HTend  = getFlat(Tend->PseudoThicknessTend);
+   UTend  = getFlat(Tend->NormalVelocityTend);
+   TrTend = getFlat(Tend->TracerTend);
 }
 
 // Direction d = x * w(global index, layer, variable); zero where x is not
@@ -700,33 +990,38 @@ int testBottomDragCoeff() {
    const PassiveReal C  = 1.0e-3;
 
    Tend->ExplicitBottomDrag.Enabled = true;
-   HostVec H0, U0, T0, HC, UC, TC, HG, UG, TG;
+   HostVec H0, U0, T0, HC, UC, TC;
 
    // T(0)
    Tend->ExplicitBottomDrag.Coeff = Real(0.0);
-   computeTendencies(false, H0, U0, T0);
+   computeTendencies(H0, U0, T0);
 
    // T(C) and dT/dC by AD
+   Directional D;
    Real Coeff = C;
-   Coeff.setGradient(1.0);
+   D.input(Coeff, 1.0);
    Tend->ExplicitBottomDrag.Coeff = Coeff;
-   computeTendencies(false, HC, UC, TC);
-   computeTendencies(true, HG, UG, TG);
+   computeTendencies(HC, UC, TC);
+   const ActiveRange ER = edgeRange();
+   const size_t IU     = D.output(Tend->NormalVelocityTend, &ER);
+   Err += D.finish("drag coefficient");
+   const HostVec &UG = D.tangent(IU);
 
    HostVec Ref(UC.size());
    for (size_t I = 0; I < UC.size(); ++I)
       Ref[I] = (UC[I] - U0[I]) / C;
+   Err += D.checkAdjoint({Ref}, 1e-9);
 
    PassiveReal MaxAD = 0;
    const PassiveReal Rel =
        relDiff(Tend->NormalVelocityTend, UG, Ref, edgeRange(), MaxAD);
    const PassiveReal Tol = 1e-8;
-   if (!(Rel <= Tol) || MaxAD == 0) {
+   if (CheckTangents && (!(Rel <= Tol) || MaxAD == 0)) {
       Err++;
       LOG_ERROR("DerivativeTest: d(NormalVelTend)/dCoeff rel diff {} "
                 "(max tangent {}) FAIL",
                 Rel, MaxAD);
-   } else {
+   } else if (CheckTangents) {
       LOG_INFO("DerivativeTest: d(NormalVelTend)/dCoeff vs linearity: rel "
                "diff {:.3e}, max tangent {:.3e} PASS",
                Rel, MaxAD);
@@ -734,6 +1029,7 @@ int testBottomDragCoeff() {
 
    Tend->ExplicitBottomDrag.Enabled = OrigDrag;
    Tend->ExplicitBottomDrag.Coeff   = OrigCoeff;
+   clearSeed(Tend->ExplicitBottomDrag.Coeff);
    return Err;
 }
 
@@ -756,21 +1052,29 @@ int testTendencyDirectionalDerivative() {
 
    // Remove the hard-wired drag-coefficient seed
    const Real OrigCoeff = Tend->ExplicitBottomDrag.Coeff;
-   Tend->ExplicitBottomDrag.Coeff.setGradient(0.0);
+   clearSeed(Tend->ExplicitBottomDrag.Coeff);
 
-   const HostVec H0  = getFlat(S.H, false);
-   const HostVec U0  = getFlat(S.U, false);
-   const HostVec Tr0 = getFlat(S.Tr, false);
+   const HostVec H0  = getFlat(S.H);
+   const HostVec U0  = getFlat(S.U);
+   const HostVec Tr0 = getFlat(S.Tr);
    const HostVec DH  = makeDirection(S.H, H0, CellH, 0);
    const HostVec DU  = makeDirection(S.U, U0, EdgeH, 1);
    const HostVec DTr = makeDirection(S.Tr, Tr0, CellH, 2);
 
-   // AD: seed the direction as tangents
-   setFlat(S.H, H0, &DH);
-   setFlat(S.U, U0, &DU);
-   setFlat(S.Tr, Tr0, &DTr);
-   HostVec HAD, UAD, TrAD;
-   computeTendencies(true, HAD, UAD, TrAD);
+   // AD: seed the direction
+   Directional D;
+   D.input(S.H, H0, DH);
+   D.input(S.U, U0, DU);
+   D.input(S.Tr, Tr0, DTr);
+   HostVec HV, UV, TrV;
+   computeTendencies(HV, UV, TrV);
+   const ActiveRange CR = cellRange(), ER = edgeRange();
+   const size_t IH  = D.output(Tend->PseudoThicknessTend, &CR);
+   const size_t IU  = D.output(Tend->NormalVelocityTend, &ER);
+   const size_t ITr = D.output(Tend->TracerTend, &CR);
+   Err += D.finish("computeAllTendencies");
+   const HostVec HAD = D.tangent(IH), UAD = D.tangent(IU),
+                 TrAD = D.tangent(ITr);
 
    // Central FD for two step sizes
    const PassiveReal Tol    = 1e-6;
@@ -781,26 +1085,29 @@ int testTendencyDirectionalDerivative() {
                                "TracerTend"};
    for (PassiveReal E : Eps) {
       HostVec HP, UP, TrP, HM, UM, TrM;
-      setFlat(S.H, axpy(H0, E, DH), nullptr);
-      setFlat(S.U, axpy(U0, E, DU), nullptr);
-      setFlat(S.Tr, axpy(Tr0, E, DTr), nullptr);
-      computeTendencies(false, HP, UP, TrP);
-      setFlat(S.H, axpy(H0, -E, DH), nullptr);
-      setFlat(S.U, axpy(U0, -E, DU), nullptr);
-      setFlat(S.Tr, axpy(Tr0, -E, DTr), nullptr);
-      computeTendencies(false, HM, UM, TrM);
+      setFlat(S.H, axpy(H0, E, DH));
+      setFlat(S.U, axpy(U0, E, DU));
+      setFlat(S.Tr, axpy(Tr0, E, DTr));
+      computeTendencies(HP, UP, TrP);
+      setFlat(S.H, axpy(H0, -E, DH));
+      setFlat(S.U, axpy(U0, -E, DU));
+      setFlat(S.Tr, axpy(Tr0, -E, DTr));
+      computeTendencies(HM, UM, TrM);
 
       HostVec HFD = axpy(HP, -1.0, HM), UFD = axpy(UP, -1.0, UM),
               TrFD = axpy(TrP, -1.0, TrM);
       for (auto *V : {&HFD, &UFD, &TrFD})
          for (auto &X : *V)
             X /= 2 * E;
+      // Reverse mode: adjoint against the FD tangents (larger step)
+      if (E == Eps[1])
+         Err += D.checkAdjoint({HFD, UFD, TrFD}, 1e-6);
 
       const PassiveReal Rel[3] = {
           relDiff(Tend->PseudoThicknessTend, HAD, HFD, cellRange(), MaxAD[0]),
           relDiff(Tend->NormalVelocityTend, UAD, UFD, edgeRange(), MaxAD[1]),
           relDiff(Tend->TracerTend, TrAD, TrFD, cellRange(), MaxAD[2])};
-      for (int I = 0; I < 3; ++I) {
+      for (int I = 0; I < 3 && CheckTangents; ++I) {
          LOG_INFO("DerivativeTest: {} eps {:.0e}: max|AD-FD|/max|AD| = "
                   "{:.3e} (max|AD| {:.3e})",
                   Names[I], E, Rel[I], MaxAD[I]);
@@ -808,7 +1115,7 @@ int testTendencyDirectionalDerivative() {
       }
    }
 
-   for (int I = 0; I < 3; ++I) {
+   for (int I = 0; I < 3 && CheckTangents; ++I) {
       if (!(BestRel[I] <= Tol) || MaxAD[I] == 0) {
          Err++;
          LOG_ERROR("DerivativeTest: {} directional derivative rel diff {} "
@@ -822,9 +1129,9 @@ int testTendencyDirectionalDerivative() {
    }
 
    // Restore the unperturbed state (no tangents) and settings
-   setFlat(S.H, H0, nullptr);
-   setFlat(S.U, U0, nullptr);
-   setFlat(S.Tr, Tr0, nullptr);
+   setFlat(S.H, H0);
+   setFlat(S.U, U0);
+   setFlat(S.Tr, Tr0);
    Tend->KPPNonLocalTracerFlux.Enabled = OrigKPPNonLocal;
    Tend->ExplicitBottomDrag.Coeff      = OrigCoeff;
    return Err;
@@ -837,21 +1144,29 @@ int testTendencyDirectionalDerivative() {
 //    convective, shear and KPP coefficients switch on thresholds (only
 //    piecewise smooth), so they are disabled.
 
-// Set both time levels of the state to the given values (and tangents) so
-// no stale entries (e.g. fill values in inactive layers) enter the step
+// Set both time levels of the state to the given values so no stale entries
+// (e.g. fill values in inactive layers) enter the step; with D, both levels
+// are seeded with the directions DH, DU, DTr
 void setStepState(const HostVec &H, const HostVec &U, const HostVec &Tr,
-                  const HostVec *DH, const HostVec *DU, const HostVec *DTr) {
+                  Directional *D = nullptr, const HostVec *DH = nullptr,
+                  const HostVec *DU = nullptr, const HostVec *DTr = nullptr) {
    auto *State = OceanState::getDefault();
    for (int Level : {0, 1}) {
-      setFlat(State->getPseudoThickness(Level), H, DH);
-      setFlat(State->getNormalVelocity(Level), U, DU);
-      setFlat(Tracers::getAll(Level), Tr, DTr);
+      if (D) {
+         D->input(State->getPseudoThickness(Level), H, *DH);
+         D->input(State->getNormalVelocity(Level), U, *DU);
+         D->input(Tracers::getAll(Level), Tr, *DTr);
+      } else {
+         setFlat(State->getPseudoThickness(Level), H);
+         setFlat(State->getNormalVelocity(Level), U);
+         setFlat(Tracers::getAll(Level), Tr);
+      }
    }
 }
 
-// Take one time step; return the new state's values (Grad = false) or
-// tangents. The step always starts from the same simulation time.
-void stepOnce(bool Grad, HostVec &H, HostVec &U, HostVec &Tr) {
+// Take one time step; return the new state's values. The step always starts
+// from the same simulation time.
+void stepOnce(HostVec &H, HostVec &U, HostVec &Tr) {
    auto *Stepper    = TimeStepper::getDefault();
    auto *State      = OceanState::getDefault();
    TimeInstant Time = Stepper->getClock()->getCurrentTime();
@@ -859,9 +1174,9 @@ void stepOnce(bool Grad, HostVec &H, HostVec &U, HostVec &Tr) {
    // tangents) that doStep expects from the end of the previous step
    Stepper->prepareFirstStep(State, Tracers::getAll(0), false);
    Stepper->doStep(State, Time);
-   H  = getFlat(State->getPseudoThickness(0), Grad);
-   U  = getFlat(State->getNormalVelocity(0), Grad);
-   Tr = getFlat(Tracers::getAll(0), Grad);
+   H  = getFlat(State->getPseudoThickness(0));
+   U  = getFlat(State->getNormalVelocity(0));
+   Tr = getFlat(Tracers::getAll(0));
 }
 
 int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
@@ -898,13 +1213,13 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
    if (KPP)
       KPP->Enabled = false;
    // Remove the hard-wired drag-coefficient seed (explicit and implicit drag)
-   Tend->ExplicitBottomDrag.Coeff.setGradient(0.0);
-   VMix->VelVertMixSetup.BottomDragCoeff.setGradient(0.0);
+   clearSeed(Tend->ExplicitBottomDrag.Coeff);
+   clearSeed(VMix->VelVertMixSetup.BottomDragCoeff);
 
    StateArrays S     = getState();
-   const HostVec H0  = getFlat(S.H, false);
-   const HostVec U0  = getFlat(S.U, false);
-   const HostVec Tr0 = getFlat(S.Tr, false);
+   const HostVec H0  = getFlat(S.H);
+   const HostVec U0  = getFlat(S.U);
+   const HostVec Tr0 = getFlat(S.Tr);
    const HostVec DH  = makeDirection(S.H, H0, CellH, 0);
    const HostVec DU  = makeDirection(S.U, U0, EdgeH, 1);
    const HostVec DTr = makeDirection(S.Tr, Tr0, CellH, 2);
@@ -915,10 +1230,18 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
    const TimeInterval OrigStep  = Stepper->getTimeStep();
    Stepper->changeTimeStep(TimeInterval(60.0, TimeUnits::Seconds));
 
-   // AD: seed the direction as tangents
-   HostVec HAD, UAD, TrAD;
-   setStepState(H0, U0, Tr0, &DH, &DU, &DTr);
-   stepOnce(true, HAD, UAD, TrAD);
+   // AD: seed the direction
+   auto *State = OceanState::getDefault();
+   Directional D;
+   setStepState(H0, U0, Tr0, &D, &DH, &DU, &DTr);
+   HostVec HV, UV, TrV;
+   stepOnce(HV, UV, TrV);
+   const ActiveRange CR = cellRange(), ER = edgeRange();
+   const size_t IH  = D.output(State->getPseudoThickness(0), &CR);
+   const size_t IU  = D.output(State->getNormalVelocity(0), &ER);
+   const size_t ITr = D.output(Tracers::getAll(0), &CR);
+   Err += D.finish(Label);
+   HostVec HAD = D.tangent(IH), UAD = D.tangent(IU), TrAD = D.tangent(ITr);
    // Compare the change made by the step, d(x_new - x_old), which is not
    // dominated by the identity part of the step
    HAD = axpy(HAD, -1.0, DH);
@@ -933,18 +1256,22 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
    const char *Names[3]     = {"PseudoThickness", "NormalVelocity", "Tracers"};
    for (PassiveReal E : Eps) {
       HostVec HP, UP, TrP, HM, UM, TrM;
-      setStepState(axpy(H0, E, DH), axpy(U0, E, DU), axpy(Tr0, E, DTr),
-                   nullptr, nullptr, nullptr);
-      stepOnce(false, HP, UP, TrP);
-      setStepState(axpy(H0, -E, DH), axpy(U0, -E, DU), axpy(Tr0, -E, DTr),
-                   nullptr, nullptr, nullptr);
-      stepOnce(false, HM, UM, TrM);
+      setStepState(axpy(H0, E, DH), axpy(U0, E, DU), axpy(Tr0, E, DTr));
+      stepOnce(HP, UP, TrP);
+      setStepState(axpy(H0, -E, DH), axpy(U0, -E, DU), axpy(Tr0, -E, DTr));
+      stepOnce(HM, UM, TrM);
 
       HostVec HFD = axpy(HP, -1.0, HM), UFD = axpy(UP, -1.0, UM),
               TrFD = axpy(TrP, -1.0, TrM);
       for (auto *V : {&HFD, &UFD, &TrFD})
          for (auto &X : *V)
             X /= 2 * E;
+      // Reverse mode: adjoint against the FD tangents (larger step); only
+      // the change made by the step is compared (Base = identity part)
+      if (E == Eps[1]) {
+         const std::vector<HostVec> Base{DH, DU, DTr};
+         Err += D.checkAdjoint({HFD, UFD, TrFD}, 1e-6, &Base);
+      }
       HFD  = axpy(HFD, -1.0, DH);
       UFD  = axpy(UFD, -1.0, DU);
       TrFD = axpy(TrFD, -1.0, DTr);
@@ -953,7 +1280,7 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
           relDiff(S.H, HAD, HFD, cellRange(), MaxAD[0]),
           relDiff(S.U, UAD, UFD, edgeRange(), MaxAD[1]),
           relDiff(S.Tr, TrAD, TrFD, cellRange(), MaxAD[2])};
-      for (int I = 0; I < 3; ++I) {
+      for (int I = 0; I < 3 && CheckTangents; ++I) {
          LOG_INFO("DerivativeTest: {}: {} eps {:.0e}: max|AD-FD|/max|AD| = "
                   "{:.3e} (max|AD| {:.3e})",
                   Label, Names[I], E, Rel[I], MaxAD[I]);
@@ -961,7 +1288,7 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
       }
    }
 
-   for (int I = 0; I < 3; ++I) {
+   for (int I = 0; I < 3 && CheckTangents; ++I) {
       if (!(BestRel[I] <= Tol) || MaxAD[I] == 0) {
          Err++;
          LOG_ERROR("DerivativeTest: {}: {} directional derivative rel diff {} "
@@ -975,7 +1302,225 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
    }
 
    // Restore the unperturbed state (no tangents) and settings
-   setStepState(H0, U0, Tr0, nullptr, nullptr, nullptr);
+   setStepState(H0, U0, Tr0);
+   Stepper->changeTimeStep(OrigStep);
+   Tend->KPPNonLocalTracerFlux.Enabled   = OrigKPPNonLocal;
+   Tend->VelVertMixTendencyEnable        = OrigVelVM;
+   Tend->TracerVertMixTendencyEnable     = OrigTrVM;
+   VMix->VelVertMixSetup.Enabled         = OrigVelVMSetup;
+   VMix->TracerVertMixSetup.Enabled      = OrigTrVMSetup;
+   VMix->ComputeVertMixConv.Enabled      = OrigConv;
+   VMix->ComputeVertMixShear.Enabled     = OrigShear;
+   if (KPP)
+      KPP->Enabled = OrigKPP;
+   Tend->ExplicitBottomDrag.Coeff        = OrigCoeff;
+   VMix->VelVertMixSetup.BottomDragCoeff = OrigVMCoeff;
+   return Err;
+}
+
+//------------------------------------------------------------------------------
+// 7. Adjoint of NSteps RK4 steps (with the implicit vertical-mixing solve,
+//    background coefficients) from the same seeds and weights as above.
+//    Forward mode logs <J d, w> for the cross-build dot test. Reverse mode
+//    computes <d, J^T w> twice: (a) one tape over all steps, (b) step by step
+//    from stored states (record one step, evaluate, reset: the checkpointing
+//    scheme for whole runs). (a) and (b) must agree; this also checks that
+//    nothing but the state at level 0 and the clock carries from one step to
+//    the next.
+
+int testMultiStepAdjoint(int NSteps) {
+   int Err = 0;
+
+   auto *Tend       = Tendencies::getDefault();
+   auto *VMix       = VertMix::getInstance();
+   auto *KPP        = KPPMix::getInstance();
+   auto *State      = OceanState::getDefault();
+   auto *Stepper    = TimeStepper::getDefault();
+   Clock *StepClock = Stepper->getClock();
+   auto *DefDecomp  = Decomp::getDefault();
+   const std::string Label = std::to_string(NSteps) + " RK4 steps";
+
+   // Same smooth configuration as test 6b
+   const bool OrigKPPNonLocal = Tend->KPPNonLocalTracerFlux.Enabled;
+   const bool OrigVelVM       = Tend->VelVertMixTendencyEnable;
+   const bool OrigTrVM        = Tend->TracerVertMixTendencyEnable;
+   const bool OrigVelVMSetup  = VMix->VelVertMixSetup.Enabled;
+   const bool OrigTrVMSetup   = VMix->TracerVertMixSetup.Enabled;
+   const bool OrigConv        = VMix->ComputeVertMixConv.Enabled;
+   const bool OrigShear       = VMix->ComputeVertMixShear.Enabled;
+   const bool OrigKPP         = KPP ? KPP->Enabled : false;
+   const Real OrigCoeff       = Tend->ExplicitBottomDrag.Coeff;
+   const Real OrigVMCoeff     = VMix->VelVertMixSetup.BottomDragCoeff;
+   Tend->KPPNonLocalTracerFlux.Enabled = false;
+   Tend->VelVertMixTendencyEnable      = true;
+   Tend->TracerVertMixTendencyEnable   = true;
+   VMix->VelVertMixSetup.Enabled       = true;
+   VMix->TracerVertMixSetup.Enabled    = true;
+   VMix->ComputeVertMixConv.Enabled    = false;
+   VMix->ComputeVertMixShear.Enabled   = false;
+   if (KPP)
+      KPP->Enabled = false;
+   clearSeed(Tend->ExplicitBottomDrag.Coeff);
+   clearSeed(VMix->VelVertMixSetup.BottomDragCoeff);
+   const TimeInterval OrigStep = Stepper->getTimeStep();
+   Stepper->changeTimeStep(TimeInterval(60.0, TimeUnits::Seconds));
+
+   StateArrays S     = getState();
+   const HostVec H0  = getFlat(S.H);
+   const HostVec U0  = getFlat(S.U);
+   const HostVec Tr0 = getFlat(S.Tr);
+   const HostVec DH  = makeDirection(S.H, H0, DefDecomp->CellIDH, 0);
+   const HostVec DU  = makeDirection(S.U, U0, DefDecomp->EdgeIDH, 1);
+   const HostVec DTr = makeDirection(S.Tr, Tr0, DefDecomp->CellIDH, 2);
+   const ActiveRange CR = cellRange(), ER = edgeRange();
+   const TimeInstant T0 = StepClock->getCurrentTime();
+
+   auto levelArrays = [&](int Level) {
+      return StateArrays{State->getPseudoThickness(Level),
+                         State->getNormalVelocity(Level),
+                         Tracers::getAll(Level)};
+   };
+
+   // (a) one tape (forward mode: one tangent run) over all steps
+   StepClock->setCurrentTime(T0);
+   Directional D;
+   setStepState(H0, U0, Tr0, &D, &DH, &DU, &DTr);
+   Stepper->prepareFirstStep(State, Tracers::getAll(0), false);
+   for (int N = 0; N < NSteps; ++N) {
+      TimeInstant Time = StepClock->getCurrentTime();
+      Stepper->doStep(State, Time);
+   }
+   {
+      StateArrays L = levelArrays(0);
+      D.output(L.H, &CR);
+      D.output(L.U, &ER);
+      D.output(L.Tr, &CR);
+   }
+   Err += D.finish(Label + " (one tape)");
+
+#ifdef OMEGA_AD_REVERSE
+   // (b) step by step from stored states. Forward sweep (passive): store
+   // the state and time at the start of each step
+   std::vector<std::array<HostVec, 3>> Saved(NSteps);
+   std::vector<TimeInstant> Times(NSteps);
+   StepClock->setCurrentTime(T0);
+   setStepState(H0, U0, Tr0);
+   Stepper->prepareFirstStep(State, Tracers::getAll(0), false);
+   for (int N = 0; N < NSteps; ++N) {
+      StateArrays L = levelArrays(0);
+      Saved[N]      = {getFlat(L.H), getFlat(L.U), getFlat(L.Tr)};
+      Times[N]      = StepClock->getCurrentTime();
+      TimeInstant Time = Times[N];
+      Stepper->doStep(State, Time);
+   }
+
+   // Reverse sweep. Lambda = adjoint of the state at level 0, starting from
+   // the output weights of (a)
+   auto &Tape = Real::getTape();
+   std::array<HostVec, 3> Lambda;
+   const ActiveRange *Ranges[3] = {&CR, &ER, &CR};
+   {
+      StateArrays L = levelArrays(0);
+      const size_t Sizes[3] = {L.H.span(), L.U.span(), L.Tr.span()};
+      const int Ranks[3]     = {2, 2, 3};
+      for (int K = 0; K < 3; ++K) {
+         Lambda[K].assign(Sizes[K], 0.0);
+         for (size_t I = 0; I < Sizes[K]; ++I) {
+            I4 IHoriz, Lev, Var;
+            if (Ranks[K] == 2)
+               splitIndex(K == 0 ? L.H : L.U, I, IHoriz, Lev, Var);
+            else
+               splitIndex(L.Tr, I, IHoriz, Lev, Var);
+            Lambda[K][I] = Directional::outputWeight(
+                I, K, Ranges[K]->contains(IHoriz, Lev));
+         }
+      }
+   }
+
+   PassiveReal MaxLevel1Adj = 0;
+   for (int N = NSteps - 1; N >= 0; --N) {
+      StepClock->setCurrentTime(Times[N]);
+      Tape.reset();
+      Tape.setActive();
+      // Register the stored state at both time levels as inputs
+      std::array<std::array<std::vector<Real::Identifier>, 3>, 2> InIds;
+      for (int Level : {0, 1}) {
+         StateArrays L = levelArrays(Level);
+         auto reg      = [&](const auto &A, int K) {
+            auto Hm = createHostMirrorCopy(A);
+            InIds[Level][K].resize(Hm.span());
+            for (size_t I = 0; I < Hm.span(); ++I) {
+               Hm.data()[I] = Saved[N][K][I];
+               Tape.registerInput(Hm.data()[I]);
+               InIds[Level][K][I] = Hm.data()[I].getIdentifier();
+            }
+            deepCopy(A, Hm);
+         };
+         reg(L.H, 0);
+         reg(L.U, 1);
+         reg(L.Tr, 2);
+      }
+      Stepper->prepareFirstStep(State, Tracers::getAll(0), false);
+      TimeInstant Time = Times[N];
+      Stepper->doStep(State, Time);
+      Tape.setPassive();
+
+      // Seed the adjoint of the new state and evaluate
+      Tape.clearAdjoints();
+      {
+         StateArrays L = levelArrays(0);
+         auto seed     = [&](const auto &A, int K) {
+            auto Hm = createHostMirrorCopy(A);
+            for (size_t I = 0; I < Hm.span(); ++I) {
+               const auto Id = Hm.data()[I].getIdentifier();
+               if (Id != 0 && Lambda[K][I] != 0)
+                  Tape.gradient(Id) += Lambda[K][I];
+            }
+         };
+         seed(L.H, 0);
+         seed(L.U, 1);
+         seed(L.Tr, 2);
+      }
+      Tape.evaluate();
+      for (int K = 0; K < 3; ++K) {
+         for (size_t I = 0; I < Lambda[K].size(); ++I) {
+            const PassiveReal A1 = Tape.gradient(InIds[1][K][I]);
+            MaxLevel1Adj = std::max(MaxLevel1Adj, std::abs(A1));
+            Lambda[K][I] = Tape.gradient(InIds[0][K][I]) + A1;
+         }
+      }
+   }
+   Tape.reset();
+
+   PassiveReal Loc = 0;
+   const HostVec *Dirs[3] = {&DH, &DU, &DTr};
+   for (int K = 0; K < 3; ++K)
+      for (size_t I = 0; I < Lambda[K].size(); ++I)
+         Loc += (*Dirs[K])[I] * Lambda[K][I];
+   PassiveReal Ckpt = 0;
+   MPI_Allreduce(&Loc, &Ckpt, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+   const PassiveReal MaxL1 = globalMax(MaxLevel1Adj);
+   const PassiveReal OneTape = D.adjointDot();
+   const PassiveReal Rel =
+       std::abs(Ckpt - OneTape) / std::max(std::abs(OneTape), 1e-300);
+   LOG_INFO("DerivativeTest: {} (step by step): <d, J^T w> = {:.16e}; "
+            "max |adjoint of level-1 inputs| {:.1e}",
+            Label, Ckpt, MaxL1);
+   if (!(Rel <= 1e-12)) {
+      Err++;
+      LOG_ERROR("DerivativeTest: {}: step-by-step adjoint {} vs one tape {}: "
+                "rel diff {} FAIL",
+                Label, Ckpt, OneTape, Rel);
+   } else {
+      LOG_INFO("DerivativeTest: {}: step-by-step vs one tape: rel diff "
+               "{:.1e} PASS",
+               Label, Rel);
+   }
+#endif
+
+   // Restore the unperturbed state, clock and settings
+   StepClock->setCurrentTime(T0);
+   setStepState(H0, U0, Tr0);
    Stepper->changeTimeStep(OrigStep);
    Tend->KPPNonLocalTracerFlux.Enabled   = OrigKPPNonLocal;
    Tend->VelVertMixTendencyEnable        = OrigVelVM;
@@ -1015,6 +1560,7 @@ int main(int argc, char *argv[]) {
       Err += testTendencyDirectionalDerivative();
       Err += testTimeStepDirectionalDerivative(false);
       Err += testTimeStepDirectionalDerivative(true);
+      Err += testMultiStepAdjoint(3);
 
       if (Err == 0)
          LOG_INFO("DerivativeTest: Successful completion");

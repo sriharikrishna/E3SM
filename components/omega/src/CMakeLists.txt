@@ -93,6 +93,16 @@ if(CoDiPack_FOUND)
       USE_CODIPACK=1
   )
   target_link_libraries(OmegaLibFlags INTERFACE CoDiPack)
+  # Forward: tangent type (RealForwardGen); Reverse: tape (RealReverseGen)
+  set(OMEGA_CODIPACK_MODE "Forward" CACHE STRING
+      "CoDiPack AD mode: Forward or Reverse")
+  set_property(CACHE OMEGA_CODIPACK_MODE PROPERTY STRINGS Forward Reverse)
+  if(OMEGA_CODIPACK_MODE STREQUAL "Reverse")
+    target_compile_definitions(OmegaLibFlags INTERFACE OMEGA_AD_REVERSE=1)
+  elseif(NOT OMEGA_CODIPACK_MODE STREQUAL "Forward")
+    message(FATAL_ERROR "OMEGA_CODIPACK_MODE must be Forward or Reverse")
+  endif()
+  message(STATUS "Omega CoDiPack mode: ${OMEGA_CODIPACK_MODE}")
 endif()
 
 find_package(MPI REQUIRED)

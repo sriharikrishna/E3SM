@@ -1191,7 +1191,7 @@ void IOStream::writeFieldData(
    void *FillValPtr;
 
    auto copy_view_to_arr = [&FieldName](auto &d, const auto v, int ind, auto &&...R) {
-#ifdef USE_CODIPACK
+#ifdef OMEGA_AD_FORWARD
       if constexpr(std::is_same_v<std::remove_reference_t<decltype(v(R...))>, Real>) {
 	 if(FieldName == "NormalVelocity") {
 	    Real &x = v(R...);
