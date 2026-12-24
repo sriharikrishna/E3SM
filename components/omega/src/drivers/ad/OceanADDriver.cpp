@@ -748,20 +748,29 @@ int main(int argc, char **argv) {
       LOG_INFO("ADDriver: reverse: <grad J, d> = {:.16e}", Dot);
 #endif
 
-      // Central finite differences
-      PassiveReal Best = INFINITY;
+      // Central finite differences. The one-sided differences are reported
+      // too: where the loss has a kink at x0 (e.g. a limiter tie), the
+      // central difference converges to the mean of the two one-sided
+      // derivatives, AD to one of them (or to neither, at a tie)
+      PassiveReal Best = INFINITY, BestFwd = INFINITY, BestBwd = INFINITY;
+      auto rel = [Dot](PassiveReal X) {
+         return std::abs(X - Dot) / std::max(std::abs(Dot), 1e-300);
+      };
       for (R8 E : P.Cfg.FDEpsilons) {
          const PassiveReal JP = primalRun(P, E);
          const PassiveReal JM = primalRun(P, -E);
          const PassiveReal FD = (JP - JM) / (2 * E);
-         const PassiveReal Rel =
-             std::abs(FD - Dot) / std::max(std::abs(Dot), 1e-300);
-         Best = std::min(Best, Rel);
+         const PassiveReal Fw = (JP - J0) / E, Bw = (J0 - JM) / E;
+         Best    = std::min(Best, rel(FD));
+         BestFwd = std::min(BestFwd, rel(Fw));
+         BestBwd = std::min(BestBwd, rel(Bw));
          LOG_INFO("ADDriver: FD eps {:.0e}: dJ/dd = {:.16e}, rel diff to AD "
-                  "{:.3e}",
-                  E, FD, Rel);
+                  "{:.3e} (one-sided: forward {:.3e}, backward {:.3e})",
+                  E, FD, rel(FD), rel(Fw), rel(Bw));
       }
-      LOG_INFO("ADDriver: best FD agreement {:.3e}", Best);
+      LOG_INFO("ADDriver: best FD agreement {:.3e} (one-sided: forward "
+               "{:.3e}, backward {:.3e})",
+               Best, BestFwd, BestBwd);
 
       // Leave the model in its initialized state
       setControl(P, 0.0);
