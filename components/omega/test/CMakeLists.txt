@@ -456,6 +456,22 @@ add_omega_test(
     "-n;8"
 )
 
+#################
+# Derivative test (CoDiPack forward-mode tangents; AD build only)
+#################
+
+# CoDiPack is found in src/ (CoDiPack_FOUND is not visible here); detect it
+# from the USE_CODIPACK definition that OmegaLibFlags carries.
+get_target_property(_omega_flag_defs OmegaLibFlags INTERFACE_COMPILE_DEFINITIONS)
+if(_omega_flag_defs MATCHES "USE_CODIPACK")
+  add_omega_test(
+      DERIVATIVE_TEST
+      testDerivative.exe
+      ocn/DerivativeTest.cpp
+      "-n;8"
+  )
+endif()
+
 ##################
 # Pressure gradient test
 ##################

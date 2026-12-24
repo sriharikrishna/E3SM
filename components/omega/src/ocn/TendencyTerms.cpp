@@ -266,6 +266,22 @@ void TracerHorzAdvOnCell::init() {
        AdvMaskHighOrder, AdvCoefs, AdvCoefs3rd);
    parallelFor(
        {NEdgesAll}, KOKKOS_LAMBDA(int IEdge) { masksAndCoefficients(IEdge); });
+#ifdef USE_CODIPACK
+   // The coefficients are mesh constants (true derivative zero). Their
+   // geometry setup clamps acos/asin/sqrt arguments, where the forward-mode
+   // derivative is inf * 0 = NaN, so drop the tangents explicitly.
+   {
+      auto LocAdvCoefs    = AdvCoefs;
+      auto LocAdvCoefs3rd = AdvCoefs3rd;
+      parallelFor(
+          {static_cast<int>(AdvCoefs.extent(0)),
+           static_cast<int>(AdvCoefs.extent(1))},
+          KOKKOS_LAMBDA(int I, int IEdge) {
+             LocAdvCoefs(I, IEdge)    = Real(passive(LocAdvCoefs(I, IEdge)));
+             LocAdvCoefs3rd(I, IEdge) = Real(passive(LocAdvCoefs3rd(I, IEdge)));
+          });
+   }
+#endif
    if (FCT) {
       const int NVertsFCT = NVertLayers + 1;
       HProvInv =

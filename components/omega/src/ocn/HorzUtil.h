@@ -63,7 +63,9 @@ KOKKOS_INLINE_FUNCTION Real arc_length(const Real ax, const Real ay,
    const auto cz = bz - az;
    const auto r  = Kokkos::sqrt(ax * ax + ay * ay + az * az);
    const auto c  = Kokkos::sqrt(cx * cx + cy * cy + cz * cz);
-   const auto al = r * 2.0 * Kokkos::asin(c / (2.0 * r));
+   // Real, not auto: under CoDiPack auto would hold an expression that
+   // references the temporary returned by asin (dangling after this line).
+   const Real al = r * 2.0 * Kokkos::asin(c / (2.0 * r));
    return al;
 }
 template <int NA>
