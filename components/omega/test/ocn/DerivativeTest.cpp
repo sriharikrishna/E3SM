@@ -14,13 +14,19 @@
 //     tangent w.r.t. the coefficient must equal (T(c) - T(0)) / c.
 //  5. computeAllTendencies: directional derivative w.r.t. (pseudo-thickness,
 //     normal velocity, tracers) against central finite differences.
+//  6. One RK4 time step (doStep): the same directional derivative of the new
+//     state, (a) without and (b) with the implicit vertical-mixing solve
+//     (background coefficients only).
 //
 // Not covered by test 5 (excluded on purpose):
 //  - Frazil: derivatives are cut (GSW takes plain double, AD-PASSIVE).
 //  - FCT flux limiters: only piecewise smooth, so AD and FD differ where a
 //    limiter switches; the unlimited high-order schemes are tested.
 //  - KPP non-local tracer flux and vertical mixing: not computed by
-//    computeAllTendencies (they need VertMix outputs / the implicit solve).
+//    computeAllTendencies (they need VertMix outputs / the implicit solve);
+//    test 6b covers the implicit solve with background coefficients.
+//  - Convective, shear and KPP mixing coefficients: threshold switches
+//    (piecewise smooth), disabled in test 6b.
 //
 // Note: Tendencies::readConfig seeds BottomDragCoeff with gradient 1 (the
 // collaborator's hard-wired derivative seed); tests that seed the state set
@@ -58,6 +64,7 @@
 #include "mpi.h"
 
 #include <cmath>
+#include <cstdlib>
 #include <vector>
 
 using namespace OMEGA;
@@ -298,6 +305,15 @@ int initDerivativeTest(const std::string &MeshFile) {
    AdvectConfig.set("VerticalTracerFluxLimiterEnable", false);
    AdvectConfig.set("HorzTracerFluxLimiterEnable", false);
 
+   // The test state is not a physical ocean; report rather than abort on
+   // NaN/out-of-range values after a step (the AD/FD comparison checks them)
+   Config StateConfig("State");
+   OmegaConfig->get(StateConfig);
+   Config ValidationConfig("Validation");
+   StateConfig.get(ValidationConfig);
+   ValidationConfig.set("AbortOnNan", false);
+   ValidationConfig.set("AbortOnOOB", false);
+
    Config TimeIntConfig("TimeIntegration");
    OmegaConfig->get(TimeIntConfig);
    TimeIntConfig.set("TimeStepper", std::string("RungeKutta4"));
@@ -335,6 +351,7 @@ int initDerivativeTest(const std::string &MeshFile) {
 
    AuxiliaryState::init();
    Tendencies::init();
+   TimeStepper::init2();
 
    return Err;
 }
@@ -809,6 +826,164 @@ int testTendencyDirectionalDerivative() {
    return Err;
 }
 
+//------------------------------------------------------------------------------
+// 6. Directional derivative of one RK4 time step vs central finite
+//    differences, without (6a) and with (6b) the implicit vertical-mixing
+//    solve. 6b uses only the background (constant) mixing coefficients: the
+//    convective, shear and KPP coefficients switch on thresholds (only
+//    piecewise smooth), so they are disabled.
+
+// Set both time levels of the state to the given values (and tangents) so
+// no stale entries (e.g. fill values in inactive layers) enter the step
+void setStepState(const HostVec &H, const HostVec &U, const HostVec &Tr,
+                  const HostVec *DH, const HostVec *DU, const HostVec *DTr) {
+   auto *State = OceanState::getDefault();
+   for (int Level : {0, 1}) {
+      setFlat(State->getPseudoThickness(Level), H, DH);
+      setFlat(State->getNormalVelocity(Level), U, DU);
+      setFlat(Tracers::getAll(Level), Tr, DTr);
+   }
+}
+
+// Take one time step; return the new state's values (Grad = false) or
+// tangents. The step always starts from the same simulation time.
+void stepOnce(bool Grad, HostVec &H, HostVec &U, HostVec &Tr) {
+   auto *Stepper    = TimeStepper::getDefault();
+   auto *State      = OceanState::getDefault();
+   TimeInstant Time = Stepper->getClock()->getCurrentTime();
+   Stepper->doStep(State, Time);
+   H  = getFlat(State->getPseudoThickness(0), Grad);
+   U  = getFlat(State->getNormalVelocity(0), Grad);
+   Tr = getFlat(Tracers::getAll(0), Grad);
+}
+
+int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
+   int Err = 0;
+
+   auto *Tend      = Tendencies::getDefault();
+   auto *VMix      = VertMix::getInstance();
+   auto *KPP       = KPPMix::getInstance();
+   auto *DefDecomp = Decomp::getDefault();
+   const auto CellH = DefDecomp->CellIDH;
+   const auto EdgeH = DefDecomp->EdgeIDH;
+   const std::string Label =
+       ImplicitVertMix ? "RK4 step + implicit VertMix" : "RK4 step";
+
+   // Save the settings changed here
+   const bool OrigKPPNonLocal = Tend->KPPNonLocalTracerFlux.Enabled;
+   const bool OrigVelVM       = Tend->VelVertMixTendencyEnable;
+   const bool OrigTrVM        = Tend->TracerVertMixTendencyEnable;
+   const bool OrigVelVMSetup  = VMix->VelVertMixSetup.Enabled;
+   const bool OrigTrVMSetup   = VMix->TracerVertMixSetup.Enabled;
+   const bool OrigConv        = VMix->ComputeVertMixConv.Enabled;
+   const bool OrigShear       = VMix->ComputeVertMixShear.Enabled;
+   const bool OrigKPP         = KPP ? KPP->Enabled : false;
+   const Real OrigCoeff       = Tend->ExplicitBottomDrag.Coeff;
+   const Real OrigVMCoeff     = VMix->VelVertMixSetup.BottomDragCoeff;
+
+   Tend->KPPNonLocalTracerFlux.Enabled = false;
+   Tend->VelVertMixTendencyEnable      = ImplicitVertMix;
+   Tend->TracerVertMixTendencyEnable   = ImplicitVertMix;
+   VMix->VelVertMixSetup.Enabled       = ImplicitVertMix;
+   VMix->TracerVertMixSetup.Enabled    = ImplicitVertMix;
+   VMix->ComputeVertMixConv.Enabled    = false;
+   VMix->ComputeVertMixShear.Enabled   = false;
+   if (KPP)
+      KPP->Enabled = false;
+   // Remove the hard-wired drag-coefficient seed (explicit and implicit drag)
+   Tend->ExplicitBottomDrag.Coeff.setGradient(0.0);
+   VMix->VelVertMixSetup.BottomDragCoeff.setGradient(0.0);
+
+   StateArrays S     = getState();
+   const HostVec H0  = getFlat(S.H, false);
+   const HostVec U0  = getFlat(S.U, false);
+   const HostVec Tr0 = getFlat(S.Tr, false);
+   const HostVec DH  = makeDirection(S.H, H0, CellH, 0);
+   const HostVec DU  = makeDirection(S.U, U0, EdgeH, 1);
+   const HostVec DTr = makeDirection(S.Tr, Tr0, CellH, 2);
+
+   // 60 s step: the configured 10 min is unstable for this artificial state
+   // (O(1) m/s velocities in 1-3 m layers)
+   auto *Stepper                = TimeStepper::getDefault();
+   const TimeInterval OrigStep  = Stepper->getTimeStep();
+   Stepper->changeTimeStep(TimeInterval(60.0, TimeUnits::Seconds));
+
+   // AD: seed the direction as tangents
+   HostVec HAD, UAD, TrAD;
+   setStepState(H0, U0, Tr0, &DH, &DU, &DTr);
+   stepOnce(true, HAD, UAD, TrAD);
+   // Compare the change made by the step, d(x_new - x_old), which is not
+   // dominated by the identity part of the step
+   HAD = axpy(HAD, -1.0, DH);
+   UAD = axpy(UAD, -1.0, DU);
+   TrAD = axpy(TrAD, -1.0, DTr);
+
+   // Central FD for two step sizes
+   const PassiveReal Tol    = 1e-6;
+   const PassiveReal Eps[2] = {1e-6, 1e-5};
+   PassiveReal BestRel[3]   = {INFINITY, INFINITY, INFINITY};
+   PassiveReal MaxAD[3]     = {0, 0, 0};
+   const char *Names[3]     = {"PseudoThickness", "NormalVelocity", "Tracers"};
+   for (PassiveReal E : Eps) {
+      HostVec HP, UP, TrP, HM, UM, TrM;
+      setStepState(axpy(H0, E, DH), axpy(U0, E, DU), axpy(Tr0, E, DTr),
+                   nullptr, nullptr, nullptr);
+      stepOnce(false, HP, UP, TrP);
+      setStepState(axpy(H0, -E, DH), axpy(U0, -E, DU), axpy(Tr0, -E, DTr),
+                   nullptr, nullptr, nullptr);
+      stepOnce(false, HM, UM, TrM);
+
+      HostVec HFD = axpy(HP, -1.0, HM), UFD = axpy(UP, -1.0, UM),
+              TrFD = axpy(TrP, -1.0, TrM);
+      for (auto *V : {&HFD, &UFD, &TrFD})
+         for (auto &X : *V)
+            X /= 2 * E;
+      HFD  = axpy(HFD, -1.0, DH);
+      UFD  = axpy(UFD, -1.0, DU);
+      TrFD = axpy(TrFD, -1.0, DTr);
+
+      const PassiveReal Rel[3] = {
+          relDiff(S.H, HAD, HFD, cellRange(), MaxAD[0]),
+          relDiff(S.U, UAD, UFD, edgeRange(), MaxAD[1]),
+          relDiff(S.Tr, TrAD, TrFD, cellRange(), MaxAD[2])};
+      for (int I = 0; I < 3; ++I) {
+         LOG_INFO("DerivativeTest: {}: {} eps {:.0e}: max|AD-FD|/max|AD| = "
+                  "{:.3e} (max|AD| {:.3e})",
+                  Label, Names[I], E, Rel[I], MaxAD[I]);
+         BestRel[I] = std::min(BestRel[I], Rel[I]);
+      }
+   }
+
+   for (int I = 0; I < 3; ++I) {
+      if (!(BestRel[I] <= Tol) || MaxAD[I] == 0) {
+         Err++;
+         LOG_ERROR("DerivativeTest: {}: {} directional derivative rel diff {} "
+                   "FAIL",
+                   Label, Names[I], BestRel[I]);
+      } else {
+         LOG_INFO("DerivativeTest: {}: {} directional derivative rel diff "
+                  "{:.3e} PASS",
+                  Label, Names[I], BestRel[I]);
+      }
+   }
+
+   // Restore the unperturbed state (no tangents) and settings
+   setStepState(H0, U0, Tr0, nullptr, nullptr, nullptr);
+   Stepper->changeTimeStep(OrigStep);
+   Tend->KPPNonLocalTracerFlux.Enabled   = OrigKPPNonLocal;
+   Tend->VelVertMixTendencyEnable        = OrigVelVM;
+   Tend->TracerVertMixTendencyEnable     = OrigTrVM;
+   VMix->VelVertMixSetup.Enabled         = OrigVelVMSetup;
+   VMix->TracerVertMixSetup.Enabled      = OrigTrVMSetup;
+   VMix->ComputeVertMixConv.Enabled      = OrigConv;
+   VMix->ComputeVertMixShear.Enabled     = OrigShear;
+   if (KPP)
+      KPP->Enabled = OrigKPP;
+   Tend->ExplicitBottomDrag.Coeff        = OrigCoeff;
+   VMix->VelVertMixSetup.BottomDragCoeff = OrigVMCoeff;
+   return Err;
+}
+
 } // namespace
 
 int main(int argc, char *argv[]) {
@@ -831,6 +1006,8 @@ int main(int argc, char *argv[]) {
       Err += testBroadcastTangents();
       Err += testBottomDragCoeff();
       Err += testTendencyDirectionalDerivative();
+      Err += testTimeStepDirectionalDerivative(false);
+      Err += testTimeStepDirectionalDerivative(true);
 
       if (Err == 0)
          LOG_INFO("DerivativeTest: Successful completion");
