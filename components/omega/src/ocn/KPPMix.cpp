@@ -28,6 +28,9 @@
 #include "VertCoord.h"
 #include "VertMix.h"
 #include <limits>
+#ifdef USE_CODIPACK
+#include "ADOptions.h"
+#endif
 
 namespace OMEGA {
 
@@ -237,6 +240,10 @@ void KPPMix::init() {
       ABORT_ERROR("KPPMix::init: SurfaceBuoyancyDepth={} must be >= 0",
                   DefKPPMix->SurfaceBuoyancyDepth);
    }
+#ifdef USE_CODIPACK
+   DefKPPMix->FrozenOSBLDepth =
+       readFrozenDerivativeOption(KPPConfig, "OSBLDepthDerivative");
+#endif
    Error DebugErr =
        KPPConfig.get("DebugDiagnostics", DefKPPMix->DebugDiagnostics);
    if (!DebugErr.isSuccess()) {
@@ -678,6 +685,9 @@ void KPPMix::computeOSBLDepth(const Array2DReal &PotentialDensity,
        IceFractionThresholdForMinimumOSBL;
    OSBLDepthCalc.MinimumOSBLUnderSeaIce = MinimumOSBLUnderSeaIce;
    OSBLDepthCalc.FullRiProfile          = DebugDiagnostics;
+#ifdef USE_CODIPACK
+   OSBLDepthCalc.FrozenOSBLDepth = FrozenOSBLDepth;
+#endif
 
    OMEGA_SCOPE(LocPotentialDensity, PotentialDensity);
    OMEGA_SCOPE(LocNormalVelocity, NormalVelocity);

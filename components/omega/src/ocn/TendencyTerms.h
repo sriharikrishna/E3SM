@@ -740,6 +740,11 @@ class TracerHorzAdvOnCell {
    bool FCT               = false;
    bool ComputeBudgets    = false;
    bool MonotonicityCheck = false;
+#ifdef USE_CODIPACK
+   // AD option Advection:FCTDerivative = Frozen: the limiter factors are
+   // treated as constants (the values are unchanged)
+   bool FrozenFCT = false;
+#endif
    // coefficient for blending high-order terms
    Real Coef3rdOrder = 0.25;
    TracerHorzAdvOnCell(const HorzMesh *Mesh, const VertCoord *VCoord,
@@ -1028,6 +1033,12 @@ class TracerHorzAdvOnCell {
                  (TracerUpwindNew - TracerMinNew + Eps);
              FlxOut(ICell, K) =
                  Math::min(1.0_Real, Math::max(0.0_Real, ScaleFactorOut));
+#ifdef USE_CODIPACK
+             if (FrozenFCT) {
+                FlxIn(ICell, K)  = Math::constant(FlxIn(ICell, K));
+                FlxOut(ICell, K) = Math::constant(FlxOut(ICell, K));
+             }
+#endif
           });
    }
 

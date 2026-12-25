@@ -360,7 +360,8 @@ Real computeTurbVelocityScale(Real UStar, Real BuoyFlux, Real HOBL) {
    // In this sign convention, free convection corresponds to BuoyFlux < 0.
    const Real WBuoy = ConvectiveVelFac * Math::max(0.0_Real, -BuoyFlux) * HOBL;
 
-   return Math::pow(Math::max(0.0_Real, WMom + WBuoy), 1.0_Real / 3.0_Real);
+   return Math::powSafeAtZero(Math::max(0.0_Real, WMom + WBuoy),
+                              1.0_Real / 3.0_Real);
 }
 
 /// @brief Momentum and scalar turbulent velocity scales at a point in the OSBL
@@ -396,8 +397,10 @@ void kppTurbScales(Real UStar, Real BuoyFlux, Real HOBL, Real SigmaLoc,
       // Free-convection edge case (u*=0, unstable forcing).
       const Real WM3 = -CMoM * SigmaLoc * HOBL * Kappa * BuoyFlux;
       const Real WS3 = -CMoS * SigmaLoc * HOBL * Kappa * BuoyFlux;
-      WMTurb = Kappa * Math::pow(Math::max(0.0_Real, WM3), 1.0_Real / 3.0_Real);
-      WSTurb = Kappa * Math::pow(Math::max(0.0_Real, WS3), 1.0_Real / 3.0_Real);
+      WMTurb = Kappa * Math::powSafeAtZero(Math::max(0.0_Real, WM3),
+                                                 1.0_Real / 3.0_Real);
+      WSTurb = Kappa * Math::powSafeAtZero(Math::max(0.0_Real, WS3),
+                                                 1.0_Real / 3.0_Real);
    }
 }
 

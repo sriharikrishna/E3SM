@@ -349,7 +349,22 @@ KOKKOS_INLINE_FUNCTION bool isApprox(T X, const Real &Y, TR RTol, TA ATol) {
    return isApprox(PassiveReal(X), passive(Y), passive(Real(RTol)),
                    passive(Real(ATol)));
 }
+
+// constant(X): the value of X with its derivative dropped (AD builds only;
+// used by the derivative options FCTDerivative and OSBLDepthDerivative).
+KOKKOS_INLINE_FUNCTION Real constant(const Real &X) { return Real(passive(X)); }
 #endif
+
+// pow(X, P) for X >= 0 and 0 < P < 1 (e.g. a cube root). Same value as pow;
+// in AD builds the derivative at X = 0, where it is infinite, is taken as 0
+// and pow is not evaluated with a negative exponent (no divide-by-zero trap).
+KOKKOS_INLINE_FUNCTION Real powSafeAtZero(const Real &X, Real P) {
+#ifdef USE_CODIPACK
+   if (X == 0)
+      return Real(0);
+#endif
+   return pow(X, P);
+}
 
 } // namespace OMEGA::Math
 

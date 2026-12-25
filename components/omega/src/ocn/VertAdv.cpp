@@ -9,6 +9,9 @@
 //===----------------------------------------------------------------------===//
 
 #include "VertAdv.h"
+#ifdef USE_CODIPACK
+#include "ADOptions.h"
+#endif
 #include "Error.h"
 #include "Field.h"
 #include "MathUtils.h"
@@ -388,6 +391,9 @@ void VertAdv::readConfigOptions(Config *OmegaConfig) {
        "VertAdv: VerticalTracerFluxLimiterEnable not found in AdvectConfig");
    if (FluxLimiterOn) {
       VertAdvChoice = VertAdvOption::FCT;
+#ifdef USE_CODIPACK
+      FrozenFCT = readFCTDerivative(AdvectConfig);
+#endif
    } else {
       VertAdvChoice = VertAdvOption::Standard;
    }
@@ -887,6 +893,9 @@ void VertAdv::computeFCTVAdvTend(
    OMEGA_SCOPE(LocLowOrderVertFlux, LowOrderVertFlux);
    OMEGA_SCOPE(LocNVertLayers, NVertLayers);
    OMEGA_SCOPE(LocEps, Eps);
+#ifdef USE_CODIPACK
+   OMEGA_SCOPE(LocFrozenFCT, FrozenFCT);
+#endif
 
    parallelForOuter(
        "computeFCTVAdvTend",
@@ -964,6 +973,12 @@ void VertAdv::computeFCTVAdvTend(
                                (TracerUpwindNew - TracerMinNew + LocEps);
                  FlxOut(K) =
                      Math::min(1._Real, Math::max(0._Real, ScaleFactor));
+#ifdef USE_CODIPACK
+                 if (LocFrozenFCT) {
+                    FlxIn(K)  = Math::constant(FlxIn(K));
+                    FlxOut(K) = Math::constant(FlxOut(K));
+                 }
+#endif
               });
 
           teamBarrier(Team);

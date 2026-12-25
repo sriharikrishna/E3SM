@@ -62,6 +62,7 @@ userGuide/Forcing
 userGuide/Frazil
 userGuide/SfcCoupling
 userGuide/Analysis
+userGuide/AlgorithmicDifferentiation
 ```
 
 ```{toctree}

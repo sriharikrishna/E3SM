@@ -197,6 +197,11 @@ class KPPOSBLDepthSearch {
    Real MinimumOSBLUnderSeaIce = KPP::MinOSBLUnderIce;
    /// Only search past the base of the OSBL if KPP diagnostics are requested
    bool FullRiProfile = false;
+#ifdef USE_CODIPACK
+   /// AD option KPP:OSBLDepthDerivative = Frozen: the OSBL depth is treated
+   /// as a constant (the value is unchanged)
+   bool FrozenOSBLDepth = false;
+#endif
 
    /// Constructor for KPPOSBLDepthSearch
    KPPOSBLDepthSearch(const HorzMesh *Mesh, const VertCoord *VCoord);
@@ -425,7 +430,8 @@ class KPPOSBLDepthSearch {
             const Real WS3 =
                 -CS * SurfaceLayerExtent * ZDepth * VonKar * BuoyFluxEff;
             WTurb = VonKar *
-                    Math::pow(Math::max(WS3, 0.0_Real), 1.0_Real / 3.0_Real);
+                    Math::powSafeAtZero(Math::max(WS3, 0.0_Real),
+                                        1.0_Real / 3.0_Real);
          }
 
          // Unresolved turbulent shear Vt^2 (m^2/s^2), Large et al. Eq.
@@ -564,6 +570,10 @@ class KPPOSBLDepthSearch {
       const I4 KFinal =
           KPP::kppOSBLIndex(ZInterface, ICell, KMin, KMax, Ssh, OBLDepth);
 
+#ifdef USE_CODIPACK
+      if (FrozenOSBLDepth)
+         OBLDepth = Math::constant(OBLDepth);
+#endif
       OSBLDepth(ICell)      = OBLDepth;
       OSBLDepthIndex(ICell) = KFinal;
    }
@@ -1049,6 +1059,11 @@ class KPPMix {
 
    bool UseLangmuirTurbulence = true;  ///< Apply wave enhancement
    bool DebugDiagnostics      = false; ///< Print per-step KPP diagnostics
+#ifdef USE_CODIPACK
+   /// AD option KPP:OSBLDepthDerivative = Frozen: the OSBL depth is treated
+   /// as a constant (the value is unchanged)
+   bool FrozenOSBLDepth = false;
+#endif
 
    // Ice/Langmuir controls (kept configurable to match reference semantics)
    /// Disable Langmuir above this ice fraction

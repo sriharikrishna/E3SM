@@ -230,6 +230,11 @@ class VertAdv {
    // small number to avoid numerical difficulties in computing
    // scale factors for FCT.
    Real Eps = 1e-10;
+#ifdef USE_CODIPACK
+   // AD option Advection:FCTDerivative = Frozen: the limiter factors are
+   // treated as constants (the values are unchanged)
+   bool FrozenFCT = false;
+#endif
 
    const HorzMesh *Mesh;
    const VertCoord *VCoord;

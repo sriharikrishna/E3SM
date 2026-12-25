@@ -26,6 +26,9 @@
 #include "VertAdv.h"
 #include "VertMix.h"
 #include <string>
+#ifdef USE_CODIPACK
+#include "ADOptions.h"
+#endif
 
 namespace OMEGA {
 
@@ -264,6 +267,9 @@ void Tendencies::readConfig(Config *OmegaConfig ///< [in] Omega config
          CHECK_ERROR_ABORT(
              Err, "Tendencies: HorzTracerFluxLimiterMonotonicityCheckEnable "
                   "not found in AdvectConfig");
+#ifdef USE_CODIPACK
+         TracerHorzAdv.FrozenFCT = readFCTDerivative(AdvectConfig);
+#endif
       }
    }
    Err += TendConfig.get("TracerDiffTendencyEnable",
