@@ -14,7 +14,10 @@
 //    checked to reproduce the stored next state bitwise (anything else
 //    would mean state carried between steps that is not checkpointed).
 //    Reports <grad J, d> and tape statistics.
-//  - Both: central finite differences of J along d for several step sizes.
+//  - Both: central finite differences of J along d for several step sizes,
+//    and a Taylor test (remainder |J(x0 + e d) - J0 - e g| and its observed
+//    order) with a switch log: how many discrete switches (convective
+//    trigger, KPP boundary-layer index, upwind direction) each perturbed run flipped relative to the base run.
 // The directional derivatives of the two builds can be compared directly
 // (same d, same decomposition).
 //
@@ -33,6 +36,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "Config.h"
+#include "Eos.h"
+#include "KPPMix.h"
 #include "DataTypes.h"
 #include "Decomp.h"
 #include "HorzMesh.h"
@@ -289,6 +294,82 @@ size_t countDiffs(const HostVec &A, const HostVec &B, PassiveReal &MaxAbs) {
    return N;
 }
 
+
+//------------------------------------------------------------------------------
+// Switch log: the discrete states that make J non-smooth, captured after
+// every step of a primal run (owned cells/edges, active layers). Comparing a
+// perturbed run with the base run counts the switches the perturbation
+// flipped; a Taylor test is meaningful only where none flipped.
+//   Conv:   N^2 < convective TriggerBVF, per cell and layer (only when
+//           vertical mixing is applied)
+//   OSBL:   KPP boundary-layer index, per cell
+// (The FCT limiter factors are not logged: they are internal to the
+// advection term.)
+//   Upwind: sign of the normal velocity, per edge and layer (a kink of the
+//           upwind/third-order fluxes; its effect is small where |u| ~ 0)
+struct Switches {
+   std::vector<int> Conv, OSBL, Upwind;
+   PassiveReal ConvTies = 0; // entries with N^2 exactly at the trigger
+   void clear() {
+      Conv.clear();
+      ConvTies = 0;
+      OSBL.clear();
+      Upwind.clear();
+   }
+};
+
+void captureSwitches(Switches &Sw) {
+   const LayerRange CL = cellLayers(), EL = edgeLayers();
+   auto *VM            = VertMix::getInstance();
+   const auto &Conv    = VM->ComputeVertMixConv;
+   auto *Tend = Tendencies::getDefault();
+   // Convective mixing acts only if vertical mixing is applied
+   if (Conv.Enabled &&
+       (Tend->VelVertMixTendencyEnable || Tend->TracerVertMixTendencyEnable)) {
+      auto N2 = createHostMirrorCopy(Eos::getInstance()->BruntVaisalaFreqSq);
+      const PassiveReal Trig = passive(Conv.ConvTriggerBVF);
+      for (I4 I = 0; I < CL.NOwned; ++I)
+         for (I4 K = CL.MinLayer(I); K <= CL.MaxLayer(I); ++K)
+         {
+            Sw.Conv.push_back(N2(I, K).getValue() < Trig);
+            Sw.ConvTies += (N2(I, K).getValue() == Trig);
+         }
+   }
+   auto *KPP = KPPMix::getInstance();
+   if (KPP && KPP->Enabled && KPP->OSBLDepthIndex.size() > 0) {
+      auto Idx = createHostMirrorCopy(KPP->OSBLDepthIndex);
+      for (I4 I = 0; I < CL.NOwned; ++I)
+         Sw.OSBL.push_back(Idx(I));
+   }
+   auto U = createHostMirrorCopy(OceanState::getDefault()->getNormalVelocity(0));
+   for (I4 I = 0; I < EL.NOwned; ++I)
+      for (I4 K = EL.MinLayer(I); K <= EL.MaxLayer(I); ++K) {
+         const PassiveReal V = U(I, K).getValue();
+         Sw.Upwind.push_back(V > 0 ? 1 : (V < 0 ? -1 : 0));
+      }
+}
+
+// Global number of entries that differ between two switch logs, per kind
+struct SwitchFlips {
+   PassiveReal Conv = 0, OSBL = 0, Upwind = 0;
+};
+
+SwitchFlips countFlips(const Switches &A, const Switches &B) {
+   auto Diff = [](const std::vector<int> &X, const std::vector<int> &Y) {
+      PassiveReal N = 0;
+      for (size_t I = 0; I < std::min(X.size(), Y.size()); ++I)
+         N += (X[I] != Y[I]);
+      N += std::max(X.size(), Y.size()) - std::min(X.size(), Y.size());
+      return globalSum(N);
+   };
+   return {Diff(A.Conv, B.Conv), Diff(A.OSBL, B.OSBL),
+           Diff(A.Upwind, B.Upwind)};
+}
+
+std::string flipString(const SwitchFlips &F) {
+   return fmt::format("conv {} osbl {} upwind {}", F.Conv, F.OSBL, F.Upwind);
+}
+
 //------------------------------------------------------------------------------
 // Configuration
 
@@ -448,7 +529,8 @@ void setControl(const Problem &P, PassiveReal Eps) {
 PassiveReal primalRun(const Problem &P, PassiveReal Eps,
                       std::vector<Checkpoint> *Saved   = nullptr,
                       std::vector<TimeInstant> *Times  = nullptr,
-                      PassiveReal *StepSeconds         = nullptr) {
+                      PassiveReal *StepSeconds         = nullptr,
+                      Switches *Sw                     = nullptr) {
    auto *Stepper = TimeStepper::getDefault();
    auto *State   = OceanState::getDefault();
    Clock *Clk    = Stepper->getClock();
@@ -459,6 +541,8 @@ PassiveReal primalRun(const Problem &P, PassiveReal Eps,
       Saved->clear();
       Times->clear();
    }
+   if (Sw)
+      Sw->clear();
    const double Start = MPI_Wtime();
    for (I4 N = 0; N < P.Cfg.NSteps; ++N) {
       if (Saved) {
@@ -467,6 +551,8 @@ PassiveReal primalRun(const Problem &P, PassiveReal Eps,
       }
       TimeInstant Time = Clk->getCurrentTime();
       Stepper->doStep(State, Time);
+      if (Sw)
+         captureSwitches(*Sw);
    }
    if (StepSeconds)
       *StepSeconds = globalMax((MPI_Wtime() - Start) / P.Cfg.NSteps);
@@ -736,9 +822,21 @@ int main(int argc, char **argv) {
                    : std::string(""));
 
       PassiveReal PrimalSec = 0;
-      const PassiveReal J0  = primalRun(P, 0.0, nullptr, nullptr, &PrimalSec);
+      Switches Sw0, SwP, SwM;
+      const PassiveReal J0 =
+          primalRun(P, 0.0, nullptr, nullptr, &PrimalSec, &Sw0);
       LOG_INFO("ADDriver: J = {:.16e} (primal {:.3e} s per step)", J0,
                PrimalSec);
+      {
+         // The switch log of a repeated base run must match (determinism)
+         Switches SwR;
+         const PassiveReal JR =
+             primalRun(P, 0.0, nullptr, nullptr, nullptr, &SwR);
+         LOG_INFO("ADDriver: repeated base run: J diff {:.3e}, flips [{}]; "
+                  "N^2 exactly at the convective trigger: {} (all steps)",
+                  JR - J0, flipString(countFlips(Sw0, SwR)),
+                  globalSum(Sw0.ConvTies));
+      }
 
 #ifdef OMEGA_AD_FORWARD
       const PassiveReal Dot = tangentRun(P);
@@ -756,9 +854,27 @@ int main(int argc, char **argv) {
       auto rel = [Dot](PassiveReal X) {
          return std::abs(X - Dot) / std::max(std::abs(Dot), 1e-300);
       };
+      // Taylor test along d: the remainder |J(x0 + e d) - J0 - e g| (g the AD
+      // directional derivative) is O(e^2) where J is smooth and no switch
+      // flips; the observed order is from consecutive step sizes
+      PassiveReal PrevE = 0, PrevRP = 0, PrevRM = 0;
       for (R8 E : P.Cfg.FDEpsilons) {
-         const PassiveReal JP = primalRun(P, E);
-         const PassiveReal JM = primalRun(P, -E);
+         const PassiveReal JP = primalRun(P, E, nullptr, nullptr, nullptr, &SwP);
+         const PassiveReal JM = primalRun(P, -E, nullptr, nullptr, nullptr, &SwM);
+         const PassiveReal RP = std::abs(JP - J0 - E * Dot);
+         const PassiveReal RM = std::abs(JM - J0 + E * Dot);
+         const SwitchFlips FP = countFlips(Sw0, SwP), FM = countFlips(Sw0, SwM);
+         std::string Order = "";
+         if (PrevE > 0 && RP > 0 && RM > 0 && PrevRP > 0 && PrevRM > 0)
+            Order = fmt::format(", order +{:.2f} -{:.2f}",
+                                std::log(PrevRP / RP) / std::log(PrevE / E),
+                                std::log(PrevRM / RM) / std::log(PrevE / E));
+         LOG_INFO("ADDriver: Taylor eps {:.0e}: remainder +{:.3e} -{:.3e}{}; "
+                  "flips + [{}] - [{}]",
+                  E, RP, RM, Order, flipString(FP), flipString(FM));
+         PrevE  = E;
+         PrevRP = RP;
+         PrevRM = RM;
          const PassiveReal FD = (JP - JM) / (2 * E);
          const PassiveReal Fw = (JP - J0) / E, Bw = (J0 - JM) / E;
          Best    = std::min(Best, rel(FD));

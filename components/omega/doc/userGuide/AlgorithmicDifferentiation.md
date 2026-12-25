@@ -36,8 +36,19 @@ one tangent run. The reverse build reports the gradient through
 store-every-step checkpointing: it records one step at a time from the stored
 state, evaluates the tape and resets it. It checks that every re-recorded step
 reproduces the stored next state bitwise, and it logs the tape size and cost.
-Both builds also compute finite differences of J along d. Options go in an
-optional `AD` group:
+Both builds also compute finite differences of J along d, and run a Taylor
+test with a switch log. For each step size e the driver reports:
+- the remainder |J(x0 + e d) - J0 - e g|, where g is the AD derivative;
+- its observed order, which is 2 where J is smooth;
+- how many discrete switches flipped relative to the base run.
+
+The switches are the convective trigger (N^2 below `TriggerBVF`, counted only
+when vertical mixing is on), the KPP boundary-layer index, and the sign of the
+normal velocity, which sets the upwind direction. The driver repeats the base
+run and checks that its J and switches are identical. It also reports how many
+N^2 values sit exactly at the convective trigger: idealized cases with uniform
+layers have many, and any perturbation flips about half of them. Options go in
+an optional `AD` group:
 
 ```yaml
 AD:
