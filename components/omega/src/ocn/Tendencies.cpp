@@ -304,13 +304,13 @@ void Tendencies::readConfig(Config *OmegaConfig ///< [in] Omega config
        Err, "Tendencies: BottomDragTendency Type not found in TendConfig");
 
    Real BottomDragCoeff = 0.0_Real;
+   Err += BottomDragConfig.get("BottomDragCoeff", BottomDragCoeff);
+   CHECK_ERROR_ABORT(Err, "Tendencies: BottomDragTendency BottomDragCoeff not "
+                          "found in TendConfig");
 #ifdef OMEGA_AD_FORWARD
    // Forward-mode seed: tangents are d/d(BottomDragCoeff).
    BottomDragCoeff.setGradient(1.0);
 #endif
-   Err += BottomDragConfig.get("BottomDragCoeff", BottomDragCoeff);
-   CHECK_ERROR_ABORT(Err, "Tendencies: BottomDragTendency BottomDragCoeff not "
-                          "found in TendConfig");
 
    if (BottomDragType != "Constant" && BottomDragType != "constant") {
       ABORT_ERROR("Tendencies: BottomDragTendency Type should be one of "

@@ -298,9 +298,11 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
 
    // Extract variable from config
    if (Node[VarName]) { // the variable exists
-      Value.setValue(Node[VarName].as<R8>());
+      // assignment, not setValue: the tangent is zeroed (a default-
+      // constructed stateless forward type leaves it uninitialized)
+      Value = Node[VarName].as<R8>();
    } else {
-      Value.setValue(-99999.999);
+      Value = -99999.999;
       RETURN_ERROR(Err, ErrorCode::Fail,
                    "Config get R8: could not find variable {}", VarName);
    }
@@ -573,7 +575,7 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
 
          // Now copy the sequence into the vector
          for (int i = 0; i < VecSize; ++i) {
-            Vector[i].setValue(Sequence[i].as<R8>());
+            Vector[i] = Sequence[i].as<R8>();
          }
 
       } else { // not a sequence (vector) so log an error

@@ -53,7 +53,13 @@ using PassiveReal = double;
 using Real = codi::RealReverseGen<PassiveReal>;
 #else
 #define OMEGA_AD_FORWARD 1
+#ifdef OMEGA_AD_FORWARD_STATELESS
+/// Forward mode, device-capable type (no static tape; required in CUDA
+/// kernels). A default-constructed value is uninitialized, as a double.
+using Real = codi::RealForwardCUDAGen<PassiveReal, PassiveReal>;
+#else
 using Real = codi::RealForwardGen<PassiveReal, PassiveReal>;
+#endif
 #endif
 #else
 #ifdef OMEGA_SINGLE_PRECISION

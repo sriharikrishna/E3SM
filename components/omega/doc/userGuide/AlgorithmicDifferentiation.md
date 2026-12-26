@@ -20,6 +20,7 @@ Give `CoDiPack_DIR` and `MeDiPack_DIR` to CMake (this sets
 | CMake variable | Options |
 | -------------- | ------- |
 | OMEGA_CODIPACK_MODE | Forward (default): tangent type, one directional derivative per run / Reverse: tape, gradients by the adjoint |
+| OMEGA_CODIPACK_FORWARD_TYPE | Auto (default): Stateless when `OMEGA_ARCH` is CUDA, else Static / Static: `codi::RealForwardGen` / Stateless: `codi::RealForwardCUDAGen`, usable in device kernels (defines `OMEGA_AD_FORWARD_STATELESS`). Reverse mode is not available on CUDA |
 
 The AD builds define `USE_CODIPACK`, and `OMEGA_AD_FORWARD` or
 `OMEGA_AD_REVERSE`. Reverse mode uses CoDiPack's Jacobian tape with linear index

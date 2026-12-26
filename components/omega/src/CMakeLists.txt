@@ -97,9 +97,24 @@ if(CoDiPack_FOUND)
   set(OMEGA_CODIPACK_MODE "Forward" CACHE STRING
       "CoDiPack AD mode: Forward or Reverse")
   set_property(CACHE OMEGA_CODIPACK_MODE PROPERTY STRINGS Forward Reverse)
+  # Forward type: Static (RealForwardGen) or Stateless (RealForwardCUDAGen,
+  # usable in device kernels); Auto = Stateless on CUDA, else Static
+  set(OMEGA_CODIPACK_FORWARD_TYPE "Auto" CACHE STRING
+      "CoDiPack forward type: Auto, Static or Stateless")
   if(OMEGA_CODIPACK_MODE STREQUAL "Reverse")
+    if("${OMEGA_ARCH}" STREQUAL "CUDA")
+      message(FATAL_ERROR "CoDiPack reverse mode is not supported on CUDA")
+    endif()
     target_compile_definitions(OmegaLibFlags INTERFACE OMEGA_AD_REVERSE=1)
-  elseif(NOT OMEGA_CODIPACK_MODE STREQUAL "Forward")
+  elseif(OMEGA_CODIPACK_MODE STREQUAL "Forward")
+    if(OMEGA_CODIPACK_FORWARD_TYPE STREQUAL "Stateless" OR
+       (OMEGA_CODIPACK_FORWARD_TYPE STREQUAL "Auto" AND
+        "${OMEGA_ARCH}" STREQUAL "CUDA"))
+      target_compile_definitions(OmegaLibFlags INTERFACE
+                                 OMEGA_AD_FORWARD_STATELESS=1)
+      message(STATUS "Omega CoDiPack forward type: Stateless")
+    endif()
+  else()
     message(FATAL_ERROR "OMEGA_CODIPACK_MODE must be Forward or Reverse")
   endif()
   message(STATUS "Omega CoDiPack mode: ${OMEGA_CODIPACK_MODE}")
