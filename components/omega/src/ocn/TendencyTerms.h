@@ -21,6 +21,9 @@
 #include "OceanState.h"
 #include "SurfaceFlux.h"
 #include "VertCoord.h"
+#ifdef USE_CODIPACK
+#include "FCTDerivative.h"
+#endif
 
 #include <cmath> // for std::copysign
 #include <iomanip>
@@ -741,9 +744,9 @@ class TracerHorzAdvOnCell {
    bool ComputeBudgets    = false;
    bool MonotonicityCheck = false;
 #ifdef USE_CODIPACK
-   // AD option Advection:FCTDerivative = Frozen: the limiter factors are
-   // treated as constants (the values are unchanged)
-   bool FrozenFCT = false;
+   // AD option Advection:FCTDerivative (Stock | Band | Frozen) and
+   // FCTDerivativeTol: derivative rule of the limiter (values unchanged)
+   FCTDeriv::Option FCTDerivOpt;
 #endif
    // coefficient for blending high-order terms
    Real Coef3rdOrder = 0.25;
@@ -919,6 +922,48 @@ class TracerHorzAdvOnCell {
                     Math::min(TracerMin(ICell, K), TracerCur(ICell2, K));
              });
       }
+#ifdef USE_CODIPACK
+      // Band/Frozen: bound ties within Tol |bound| take the mean of the tied
+      // candidates' derivatives (derivative only)
+      if (FCTDerivOpt.Mode != FCTDeriv::Stock) {
+         teamBarrier(Team);
+         const PassiveReal Tol = FCTDerivOpt.Tol;
+         parallelForInner(
+             Team, Range(KMin, KMax), INNER_LAMBDA(int K) {
+                const Real Hi         = TracerMax(ICell, K);
+                const Real Lo         = TracerMin(ICell, K);
+                const PassiveReal TauH = Tol * Kokkos::abs(passive(Hi));
+                const PassiveReal TauL = Tol * Kokkos::abs(passive(Lo));
+                const Real T          = TracerCur(ICell, K);
+                Real SumH = 0, SumL = 0;
+                I4 NumH = 0, NumL = 0;
+                if (FCTDeriv::tied(T, Hi, TauH)) {
+                   SumH += T;
+                   ++NumH;
+                }
+                if (FCTDeriv::tied(T, Lo, TauL)) {
+                   SumL += T;
+                   ++NumL;
+                }
+                for (I4 I = 0; I < NEdges; ++I) {
+                   const I4 ICell2 = CellsOnCell(ICell, I);
+                   if (K < MinLayerCell(ICell2) || K > MaxLayerCell(ICell2))
+                      continue;
+                   const Real V = TracerCur(ICell2, K);
+                   if (FCTDeriv::tied(V, Hi, TauH)) {
+                      SumH += V;
+                      ++NumH;
+                   }
+                   if (FCTDeriv::tied(V, Lo, TauL)) {
+                      SumL += V;
+                      ++NumL;
+                   }
+                }
+                TracerMax(ICell, K) = FCTDeriv::redirect(Hi, SumH / NumH);
+                TracerMin(ICell, K) = FCTDeriv::redirect(Lo, SumL / NumL);
+             });
+      }
+#endif
    }
 
    KOKKOS_FUNCTION void
@@ -1001,6 +1046,20 @@ class TracerHorzAdvOnCell {
                 // Here workTend is the advection tendency due to the
                 // upwind (low order) fluxes.
                 WorkTend(ICell, K) += SignedFactor * LowOrderFlx(IEdge, K);
+#ifdef USE_CODIPACK
+                if (FCTDerivOpt.Mode != FCTDeriv::Stock) {
+                   // Band/Frozen: sign rule for a round-off antidiffusive
+                   // flux (|SignedFactor * LowOrderFlx| = |LowOrderFlx| / A)
+                   const Real Lo = LowOrderFlx(IEdge, K) * InvAreaCell;
+                   FlxOut(ICell, K) +=
+                       FCTDeriv::neg(SignedFactor * HighOrderFlx(IEdge, K), Lo,
+                                     FCTDerivOpt.Mode, FCTDerivOpt.Tol);
+                   FlxIn(ICell, K) +=
+                       FCTDeriv::pos(SignedFactor * HighOrderFlx(IEdge, K), Lo,
+                                     FCTDerivOpt.Mode, FCTDerivOpt.Tol);
+                   return;
+                }
+#endif
                 // Accumulate remaining high order fluxes
                 FlxOut(ICell, K) +=
                     Math::min(0.0_Real, SignedFactor * HighOrderFlx(IEdge, K));
@@ -1034,9 +1093,18 @@ class TracerHorzAdvOnCell {
              FlxOut(ICell, K) =
                  Math::min(1.0_Real, Math::max(0.0_Real, ScaleFactorOut));
 #ifdef USE_CODIPACK
-             if (FrozenFCT) {
-                FlxIn(ICell, K)  = Math::constant(FlxIn(ICell, K));
-                FlxOut(ICell, K) = Math::constant(FlxOut(ICell, K));
+             if (FCTDerivOpt.Mode != FCTDeriv::Stock) {
+                // Band/Frozen: same values, derivative rule of the factor
+                const PassiveReal Scale =
+                    FCTDeriv::scale(TracerMax(ICell, K), TracerMin(ICell, K));
+                FlxIn(ICell, K)  = FCTDeriv::limit(
+                    ScaleFactorIn, TracerMax(ICell, K) - TracerUpwindNew,
+                    TracerMaxNew - TracerUpwindNew + Eps, Scale,
+                    FCTDerivOpt.Mode, FCTDerivOpt.Tol);
+                FlxOut(ICell, K) = FCTDeriv::limit(
+                    ScaleFactorOut, TracerUpwindNew - TracerMin(ICell, K),
+                    TracerUpwindNew - TracerMinNew + Eps, Scale,
+                    FCTDerivOpt.Mode, FCTDerivOpt.Tol);
              }
 #endif
           });
@@ -1054,6 +1122,16 @@ class TracerHorzAdvOnCell {
                                                 const I4 K) const {
       const I4 ICell1 = CellsOnEdge(IEdge, 0);
       const I4 ICell2 = CellsOnEdge(IEdge, 1);
+#ifdef USE_CODIPACK
+      if (FCTDerivOpt.Mode != FCTDeriv::Stock) {
+         // Band/Frozen: same value, sign rule for a round-off flux
+         HighOrderFlx(IEdge, K) = FCTDeriv::rescaled(
+             HighOrderFlx(IEdge, K), FlxOut(ICell1, K), FlxIn(ICell2, K),
+             FlxIn(ICell1, K), FlxOut(ICell2, K), LowOrderFlx(IEdge, K),
+             FCTDerivOpt.Mode, FCTDerivOpt.Tol);
+         return;
+      }
+#endif
       HighOrderFlx(IEdge, K) =
           Math::max(0.0_Real, HighOrderFlx(IEdge, K)) *
               Math::min(FlxOut(ICell1, K), FlxIn(ICell2, K)) +

@@ -268,7 +268,7 @@ void Tendencies::readConfig(Config *OmegaConfig ///< [in] Omega config
              Err, "Tendencies: HorzTracerFluxLimiterMonotonicityCheckEnable "
                   "not found in AdvectConfig");
 #ifdef USE_CODIPACK
-         TracerHorzAdv.FrozenFCT = readFCTDerivative(AdvectConfig);
+         TracerHorzAdv.FCTDerivOpt = readFCTDerivative(AdvectConfig);
 #endif
       }
    }

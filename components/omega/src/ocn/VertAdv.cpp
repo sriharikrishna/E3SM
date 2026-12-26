@@ -392,7 +392,7 @@ void VertAdv::readConfigOptions(Config *OmegaConfig) {
    if (FluxLimiterOn) {
       VertAdvChoice = VertAdvOption::FCT;
 #ifdef USE_CODIPACK
-      FrozenFCT = readFCTDerivative(AdvectConfig);
+      FCTDerivOpt = readFCTDerivative(AdvectConfig);
 #endif
    } else {
       VertAdvChoice = VertAdvOption::Standard;
@@ -894,7 +894,8 @@ void VertAdv::computeFCTVAdvTend(
    OMEGA_SCOPE(LocNVertLayers, NVertLayers);
    OMEGA_SCOPE(LocEps, Eps);
 #ifdef USE_CODIPACK
-   OMEGA_SCOPE(LocFrozenFCT, FrozenFCT);
+   const int LocFCTMode          = FCTDerivOpt.Mode;
+   const PassiveReal LocFCTTol   = FCTDerivOpt.Tol;
 #endif
 
    parallelForOuter(
@@ -940,6 +941,21 @@ void VertAdv::computeFCTVAdvTend(
                                           Tracers(L, ICell, K),
                                           Tracers(L, ICell, K + 1));
                  }
+#ifdef USE_CODIPACK
+                 if (LocFCTMode != FCTDeriv::Stock) {
+                    // Band/Frozen: bound ties take the mean derivative of
+                    // the tied candidates (the same candidates as above)
+                    const bool Inner = K != KMin && K != KMax;
+                    const Real C0 =
+                        Tracers(L, ICell, K == KMin ? K + 1 : K - 1);
+                    const Real C1 = Tracers(L, ICell, K);
+                    const Real C2 = Inner ? Tracers(L, ICell, K + 1) : C1;
+                    TracerMax =
+                        FCTDeriv::bound(TracerMax, C0, C1, C2, Inner, LocFCTTol);
+                    TracerMin =
+                        FCTDeriv::bound(TracerMin, C0, C1, C2, Inner, LocFCTTol);
+                 }
+#endif
 
                  // Accumulate upwind flux in WorkTend
                  WorkTend(K) = LocLowOrderVertFlux(L, ICell, K + 1) -
@@ -950,6 +966,26 @@ void VertAdv::computeFCTVAdvTend(
                  // Accumulate remaining high-order flux out of layer
                  FlxOut(K) = Math::min(0._Real, LocVertFlux(L, ICell, K + 1)) -
                              Math::max(0._Real, LocVertFlux(L, ICell, K));
+#ifdef USE_CODIPACK
+                 if (LocFCTMode != FCTDeriv::Stock) {
+                    // Band/Frozen: same values, sign rule for a round-off
+                    // antidiffusive flux
+                    FlxIn(K) =
+                        FCTDeriv::pos(LocVertFlux(L, ICell, K + 1),
+                                      LocLowOrderVertFlux(L, ICell, K + 1),
+                                      LocFCTMode, LocFCTTol) -
+                        FCTDeriv::neg(LocVertFlux(L, ICell, K),
+                                      LocLowOrderVertFlux(L, ICell, K),
+                                      LocFCTMode, LocFCTTol);
+                    FlxOut(K) =
+                        FCTDeriv::neg(LocVertFlux(L, ICell, K + 1),
+                                      LocLowOrderVertFlux(L, ICell, K + 1),
+                                      LocFCTMode, LocFCTTol) -
+                        FCTDeriv::pos(LocVertFlux(L, ICell, K),
+                                      LocLowOrderVertFlux(L, ICell, K),
+                                      LocFCTMode, LocFCTTol);
+                 }
+#endif
                  // Build scale factors to limit flux for FCT using the
                  // bounds determined above and bounds on newly updated
                  // values. Factors are stored in FlxIn and FlxOut
@@ -974,9 +1010,18 @@ void VertAdv::computeFCTVAdvTend(
                  FlxOut(K) =
                      Math::min(1._Real, Math::max(0._Real, ScaleFactor));
 #ifdef USE_CODIPACK
-                 if (LocFrozenFCT) {
-                    FlxIn(K)  = Math::constant(FlxIn(K));
-                    FlxOut(K) = Math::constant(FlxOut(K));
+                 if (LocFCTMode != FCTDeriv::Stock) {
+                    // Band/Frozen: same values, derivative rule of the factor
+                    const PassiveReal Scale =
+                        FCTDeriv::scale(TracerMax, TracerMin);
+                    const Real NumIn = TracerMax - TracerUpwindNew;
+                    const Real DenIn = TracerMaxNew - TracerUpwindNew + LocEps;
+                    FlxIn(K) = FCTDeriv::limit(NumIn / DenIn, NumIn, DenIn,
+                                               Scale, LocFCTMode, LocFCTTol);
+                    const Real NumOut = TracerUpwindNew - TracerMin;
+                    const Real DenOut = TracerUpwindNew - TracerMinNew + LocEps;
+                    FlxOut(K) = FCTDeriv::limit(NumOut / DenOut, NumOut, DenOut,
+                                                Scale, LocFCTMode, LocFCTTol);
                  }
 #endif
               });
@@ -993,6 +1038,16 @@ void VertAdv::computeFCTVAdvTend(
                          Math::min(FlxOut(K), FlxIn(K - 1)) +
                      Math::min(0._Real, LocVertFlux(L, ICell, K)) *
                          Math::min(FlxOut(K - 1), FlxIn(K));
+#ifdef USE_CODIPACK
+                 if (LocFCTMode != FCTDeriv::Stock) {
+                    // Band/Frozen: same value, sign rule for a round-off flux
+                    RescaledFlux(K) = FCTDeriv::rescaled(
+                        LocVertFlux(L, ICell, K), FlxOut(K), FlxIn(K - 1),
+                        FlxOut(K - 1), FlxIn(K),
+                        LocLowOrderVertFlux(L, ICell, K), LocFCTMode,
+                        LocFCTTol);
+                 }
+#endif
               });
 
           teamBarrier(Team);

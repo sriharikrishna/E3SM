@@ -197,6 +197,12 @@ class KPPOSBLDepthSearch {
    Real MinimumOSBLUnderSeaIce = KPP::MinOSBLUnderIce;
    /// Only search past the base of the OSBL if KPP diagnostics are requested
    bool FullRiProfile = false;
+   /// Tie tolerance (m) of the OSBL layer index, 0 = exact test
+   Real OSBLIndexTieTolerance = 0.0_Real;
+   /// Top-level buoyancy jump computed as exactly 0: 0 = off (stock),
+   /// 1 = zero at the top level, 2 = surface density averaged as an anomaly
+   /// from the top-level density
+   I4 TopBuoyancyJumpFix = 0;
 #ifdef USE_CODIPACK
    /// AD option KPP:OSBLDepthDerivative = Frozen: the OSBL depth is treated
    /// as a constant (the value is unchanged)
@@ -297,6 +303,9 @@ class KPPOSBLDepthSearch {
           Math::abs(ZInterface(ICell, KMin + 1) - ZInterface(ICell, KMin));
       Real SumThickness = ThickTop;
       Real SumRho       = PotentialDensity(ICell, KMin) * SumThickness;
+      // TopBuoyancyJumpFix 2: surface density as an anomaly from the top
+      const Real RhoTop = PotentialDensity(ICell, KMin);
+      Real SumDRho      = 0.0_Real;
 
       // Per-edge surface-layer velocity averages
       // These are updated as the surface layer depth grows with increasing
@@ -345,6 +354,8 @@ class KPPOSBLDepthSearch {
             const Real ThickK = DZ;
             SumThickness += ThickK;
             SumRho += PotentialDensity(ICell, KSA) * ThickK;
+            if (TopBuoyancyJumpFix == 2)
+               SumDRho += (PotentialDensity(ICell, KSA) - RhoTop) * ThickK;
          }
 
          // Advance per-edge surface averages for velocity
@@ -383,8 +394,14 @@ class KPPOSBLDepthSearch {
 
          // Buoyancy jump B_r - B(d), positive for stable stratification
          const Real RhoK     = PotentialDensity(ICell, K);
-         const Real DeltaRho = RhoK - RhoAvgSurf;
-         const Real DeltaB   = Gravity * DeltaRho / RhoSw;
+         Real DeltaRho       = RhoK - RhoAvgSurf;
+         // At K == KMin the surface layer is the top layer itself, so the
+         // jump is 0, but RhoK - (RhoK h) / h is +-1 ulp
+         if (TopBuoyancyJumpFix == 1 && K == KMin)
+            DeltaRho = 0.0_Real;
+         else if (TopBuoyancyJumpFix == 2)
+            DeltaRho = (RhoK - RhoTop) - SumDRho * InvSumThickness;
+         const Real DeltaB = Gravity * DeltaRho / RhoSw;
          // The following field is for diagnostic purposes only
          // and does not affect the computation
          BuoyancyJump(ICell, KInt) = DeltaB;
@@ -567,8 +584,8 @@ class KPPOSBLDepthSearch {
           OBLDepth, MinOBLDepth, MaxOBLDepth,
           IceFrac > IceFracThresholdForMinimumOSBL, MinimumOSBLUnderSeaIce);
 
-      const I4 KFinal =
-          KPP::kppOSBLIndex(ZInterface, ICell, KMin, KMax, Ssh, OBLDepth);
+      const I4 KFinal = KPP::kppOSBLIndex(ZInterface, ICell, KMin, KMax, Ssh,
+                                          OBLDepth, OSBLIndexTieTolerance);
 
 #ifdef USE_CODIPACK
       if (FrozenOSBLDepth)
@@ -651,6 +668,8 @@ class KPPOSBLCommit {
  public:
    /// Constructor for KPPOSBLCommit
    KPPOSBLCommit(const HorzMesh *Mesh, const VertCoord *VCoord);
+   /// Tie tolerance (m) of the OSBL layer index, 0 = exact test
+   Real OSBLIndexTieTolerance = 0.0_Real;
 
    KOKKOS_FUNCTION void operator()(const Array1DReal &OSBLDepth,
                                    const Array1DI4 &OSBLDepthIndex, I4 ICell,
@@ -672,7 +691,8 @@ class KPPOSBLCommit {
           OSBLDepthSmooth(ICell), MinOBLDepth, MaxOBLDepth, false, 0.0_Real);
 
       const I4 KFinal =
-          KPP::kppOSBLIndex(ZInterface, ICell, KMin, KMax, Ssh, OBLDepthValue);
+          KPP::kppOSBLIndex(ZInterface, ICell, KMin, KMax, Ssh, OBLDepthValue,
+                            OSBLIndexTieTolerance);
 
       OSBLDepth(ICell)      = OBLDepthValue;
       OSBLDepthIndex(ICell) = KFinal;
@@ -1081,6 +1101,10 @@ class KPPMix {
    std::string InterpType2Str  = "LMD94"; ///< Linear, Quadratic, Cubic, LMD94
    bool UseEnhancedDiffusion   = true; ///< Apply enhanced mixing at OSBL base
    bool UseOSBLSmoothing = true; ///< Apply MPAS-style OSBL horizontal smoothing
+   /// Tie tolerance (m) of the OSBL layer index, 0 = exact test (default)
+   Real OSBLIndexTieTolerance = 0.0_Real;
+   /// Top-level buoyancy jump exactly 0: 0 off (default), 1 or 2
+   I4 TopBuoyancyJumpFix = 0;
 
    // Field names for I/O
    std::string BuoyancyJumpFldName;

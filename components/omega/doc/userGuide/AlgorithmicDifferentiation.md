@@ -68,26 +68,40 @@ turn the trap off.
 Some parts of the model are not smooth, or are smooth only on a scale far below
 any useful perturbation. There, AD returns the exact derivative of the code as
 written, but that derivative may not describe how the model responds to a
-finite change. The options below change only the derivative an AD build takes;
-model values are bitwise unchanged. Each takes Stock (default, the derivative of
-the code as written) or Frozen (the quantity is treated as a constant). They
-are read only in AD builds; other builds ignore them.
+finite change, and where round-off decides a branch it may differ between
+builds. The options below change only the derivative an AD build takes; model
+values are bitwise unchanged. Stock (the default) is the derivative of the code
+as written. They are read only in AD builds; other builds ignore them.
 
-| Group | Configuration name | Frozen treats as constant |
-| ----- | ------------------ | ------------------------- |
-| Advection | FCTDerivative | the horizontal and vertical flux-limiter (FCT) scale factors |
-| VertMix: KPP | OSBLDepthDerivative | the KPP boundary-layer depth |
+| Group | Configuration name | Values |
+| ----- | ------------------ | ------ |
+| Advection | FCTDerivative | Stock, Band or Frozen: derivative rule of the horizontal and vertical flux limiters (FCT) |
+| Advection | FCTDerivativeTol | tolerance of Band and Frozen, relative to the tracer size (default 1e-9) |
+| VertMix: KPP | OSBLDepthDerivative | Stock or Frozen: Frozen treats the KPP boundary-layer depth as a constant |
 
 FCT limiter: the scale factors are
 `(TracerMax - TracerUpwindNew) / (TracerMaxNew - TracerUpwindNew + Eps)`,
 clamped to [0, 1], with `Eps = 1e-10`. In a region of uniform tracer both
-numerator and denominator vanish, so a factor is 0/(0 + Eps) at the base state.
-A perturbation much larger than Eps makes it O(1). The model therefore responds
-to finite perturbations differently from its derivative at the base state. With
-Frozen, gradients no longer depend on derivatives of the limiter's min/max
-choices. Frozen does not remove the base-state factor values themselves, so
-for transport of tracers with a uniform background the finite-difference
-response can still differ from the derivative by about 1%.
+numerator and denominator vanish, so a factor is 0/(0 + Eps) at the base state,
+and which side of a kink (0 or 1, a tied minimum or maximum, the sign of an
+antidiffusive flux) a factor is on is decided by round-off. A perturbation much
+larger than Eps makes the factor O(1), so the model responds to finite
+perturbations differently from its derivative at the base state.
+
+- Band applies a fixed rule within `Tau = FCTDerivativeTol * max(|TracerMax|,
+  |TracerMin|)` of a kink: a factor within Tau of 0 or 1 is held constant, the
+  exact derivative is kept beyond 2 Tau, and the weight is continuous in
+  between; bounds tied within Tau take the mean derivative of the tied
+  candidates; an antidiffusive flux smaller than `FCTDerivativeTol` times the
+  upwind flux has its derivative split half in, half out, and its rescaling
+  uses the smaller of the two candidate factors. Band makes gradients
+  independent of how round-off falls at these ties (across back ends, compilers
+  and code versions).
+- Frozen holds every limiter factor constant, with the same tie and sign rules.
+
+Neither rule makes the derivative predict finite perturbations across a real
+limiter kink; Taylor tests along generic directions through uniform-tracer
+regions remain first order.
 
 KPP boundary-layer depth: the bulk Richardson number is
 `DeltaB * z / (DeltaV^2 + Vt^2)`, and `Vt^2` has a floor of `1e-10`. In a
@@ -99,3 +113,29 @@ magnitude. Frozen removes it.
 The KPP turbulent velocity scales take cube roots of quantities that can be
 exactly 0 (`Math::powSafeAtZero`). In AD builds the derivative there is taken
 as 0, and the infinite derivative is never evaluated, so it does not trap.
+
+### KPP round-off options
+
+Two optional KPP settings remove decisions that round-off makes in the
+boundary-layer depth search. They change model values, so they are off by
+default, and they apply to every build, not only AD builds.
+
+| Group | Configuration name | Values |
+| ----- | ------------------ | ------ |
+| VertMix: KPP | OSBLIndexTieTolerance | tie tolerance in m (default 0, the exact test) |
+| VertMix: KPP | TopBuoyancyJumpFix | 0 (default), 1 or 2 |
+
+OSBLIndexTieTolerance: the boundary-layer depth is clamped to at least the top
+layer thickness and then smoothed horizontally, so many cells end within a few
+ulp of the first interface. Whether such a depth is in layer 0 or layer 1 is
+then decided by round-off, and the layer index decides where convective mixing
+may act. With a tolerance `Tol > 0`, a depth within Tol of an interface is
+assigned to the layer above it. 1e-10 m or 1e-9 m are suitable.
+
+TopBuoyancyJumpFix: at the top trial level the surface layer is the top layer
+itself, so the buoyancy jump is 0, but `RhoK - (RhoK h) / h` is +-1 ulp. Divided
+by the 1e-10 velocity-scale floor this gives a bulk Richardson number up to
+1e-4 of random sign, which enters the depth interpolation. 1 sets the jump to 0
+at the top level; 2 accumulates the surface-layer density as an anomaly from
+the top-level density, which is exactly 0 at the top level and also less
+sensitive to round-off below.

@@ -19,6 +19,9 @@
 #include "OmegaKokkos.h"
 #include "TimeMgr.h"
 #include "VertCoord.h"
+#ifdef USE_CODIPACK
+#include "FCTDerivative.h"
+#endif
 
 #include <map>
 #include <memory>
@@ -231,9 +234,9 @@ class VertAdv {
    // scale factors for FCT.
    Real Eps = 1e-10;
 #ifdef USE_CODIPACK
-   // AD option Advection:FCTDerivative = Frozen: the limiter factors are
-   // treated as constants (the values are unchanged)
-   bool FrozenFCT = false;
+   // AD option Advection:FCTDerivative (Stock | Band | Frozen) and
+   // FCTDerivativeTol: derivative rule of the limiter (values unchanged)
+   FCTDeriv::Option FCTDerivOpt;
 #endif
 
    const HorzMesh *Mesh;

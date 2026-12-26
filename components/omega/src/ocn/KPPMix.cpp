@@ -240,6 +240,22 @@ void KPPMix::init() {
       ABORT_ERROR("KPPMix::init: SurfaceBuoyancyDepth={} must be >= 0",
                   DefKPPMix->SurfaceBuoyancyDepth);
    }
+   // Optional round-off options (absent = off; they change model values)
+   if (KPPConfig.existsVar("OSBLIndexTieTolerance")) {
+      R8 Tol;
+      Err += KPPConfig.get("OSBLIndexTieTolerance", Tol);
+      if (Tol < 0.0)
+         ABORT_ERROR("KPPMix::init: OSBLIndexTieTolerance={} must be >= 0",
+                     Tol);
+      DefKPPMix->OSBLIndexTieTolerance = Tol;
+   }
+   if (KPPConfig.existsVar("TopBuoyancyJumpFix")) {
+      Err += KPPConfig.get("TopBuoyancyJumpFix", DefKPPMix->TopBuoyancyJumpFix);
+      if (DefKPPMix->TopBuoyancyJumpFix < 0 ||
+          DefKPPMix->TopBuoyancyJumpFix > 2)
+         ABORT_ERROR("KPPMix::init: TopBuoyancyJumpFix={} must be 0, 1 or 2",
+                     DefKPPMix->TopBuoyancyJumpFix);
+   }
 #ifdef USE_CODIPACK
    DefKPPMix->FrozenOSBLDepth =
        readFrozenDerivativeOption(KPPConfig, "OSBLDepthDerivative");
@@ -685,6 +701,8 @@ void KPPMix::computeOSBLDepth(const Array2DReal &PotentialDensity,
        IceFractionThresholdForMinimumOSBL;
    OSBLDepthCalc.MinimumOSBLUnderSeaIce = MinimumOSBLUnderSeaIce;
    OSBLDepthCalc.FullRiProfile          = DebugDiagnostics;
+   OSBLDepthCalc.OSBLIndexTieTolerance  = OSBLIndexTieTolerance;
+   OSBLDepthCalc.TopBuoyancyJumpFix     = TopBuoyancyJumpFix;
 #ifdef USE_CODIPACK
    OSBLDepthCalc.FrozenOSBLDepth = FrozenOSBLDepth;
 #endif
@@ -740,6 +758,7 @@ void KPPMix::computeOSBLDepth(const Array2DReal &PotentialDensity,
 
       KPPOSBLSmooth BLDSmoothCalc(Mesh, VCoord);
       KPPOSBLCommit BLDCommitCalc(Mesh, VCoord);
+      BLDCommitCalc.OSBLIndexTieTolerance = OSBLIndexTieTolerance;
 
       parallelFor(
           "KPP-OSBLDepth-Smooth", {Mesh->NCellsAll}, KOKKOS_LAMBDA(I4 ICell) {

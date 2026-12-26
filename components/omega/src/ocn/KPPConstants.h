@@ -465,14 +465,16 @@ Real kppClampOSBLDepth(Real OSBLDepth, Real MinOSBLDepth, Real MaxOSBLDepth,
 /// @param KMax Index of the bottom active layer
 /// @param Ssh Sea surface height (m), since depths are measured below it
 /// @param OSBLDepth OSBL depth (m)
+/// @param Tol Tie tolerance (m): a depth within Tol of an interface belongs to
+///        the layer above it (the shallower one); 0 (default) is the exact test
 /// @return Layer index bracketing OSBLDepth, or KMax if none does
 KOKKOS_INLINE_FUNCTION
 I4 kppOSBLIndex(const Array2DReal &ZInterface, I4 ICell, I4 KMin, I4 KMax,
-                Real Ssh, Real OSBLDepth) {
+                Real Ssh, Real OSBLDepth, Real Tol = 0.0_Real) {
    for (I4 K = KMin; K < KMax; ++K) {
       const Real ZAbove = Ssh - ZInterface(ICell, K);
       const Real ZBelow = Ssh - ZInterface(ICell, K + 1);
-      if (OSBLDepth >= ZAbove && OSBLDepth <= ZBelow) {
+      if (OSBLDepth >= ZAbove - Tol && OSBLDepth <= ZBelow + Tol) {
          return K;
       }
    }
