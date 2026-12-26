@@ -29,7 +29,9 @@
 //   LossTracer: tracer index for TracerContent (default 0)
 //   Control:    InitialState (h, u, tracers at the start, default) |
 //               BottomDragCoeff (explicit and implicit drag coefficients,
-//               scaled together)
+//               scaled together) | ViscDel2 | ViscDel4 |
+//               BackgroundViscosity | BackgroundDiffusivity (scalar
+//               parameters, scaled)
 //   FDEpsilons: step sizes for the central differences
 //               (default [1e-3, 1e-4, 1e-5, 1e-6, 1e-7, 1e-8])
 //   Check:      Single (default: the loss, control and direction above) |
@@ -47,6 +49,8 @@
 //   MaxTracers: initial tracers used as controls in Suite mode (default all)
 //   Family:     Suite mode task family SW | Tracer | ThreeD (default
 //               Auto = ThreeD); see checkSuite
+//   DirPerLoss: ThreeD family: a new direction of every control for each
+//               loss (default false: one direction per control)
 //   YInvariant: Tracer family on a planar mesh whose tracers do not vary in
 //               y (merry_go_round): shape directions keep the mirror ties
 //
@@ -292,6 +296,18 @@ StateRefs stateRefs() {
                                  }));
       }
    }
+   // KPP MatchBoth joins its profile to the interior mixing of the previous
+   // step (VertMix snapshot): state carried from step to step, so part of
+   // the checkpoint and of the adjoint
+   auto *KPP = KPPMix::getInstance();
+   auto *VM  = VertMix::getInstance();
+   if (KPP && KPP->Enabled && KPP->MatchTechnique == KPPMatchType::MatchBoth &&
+       VM && VM->InteriorVertDiff.size() > 0) {
+      S.All.push_back(makeRef("InteriorVertDiff", false, 6,
+                              [VM]() { return VM->InteriorVertDiff; }));
+      S.All.push_back(makeRef("InteriorVertVisc", false, 7,
+                              [VM]() { return VM->InteriorVertVisc; }));
+   }
    return S;
 }
 
@@ -343,12 +359,13 @@ size_t countDiffs(const HostVec &A, const HostVec &B, PassiveReal &MaxAbs) {
 //           max/min where it matters, or a tie. The vertical limiter is not
 //           logged (its factors live in team scratch).
 struct Switches {
-   std::vector<int> Conv, OSBL, Upwind, FCT;
+   std::vector<int> Conv, OSBL, Shear, Upwind, FCT;
    PassiveReal ConvTies = 0; // entries with N^2 exactly at the trigger
    void clear() {
       Conv.clear();
       ConvTies = 0;
       OSBL.clear();
+      Shear.clear();
       Upwind.clear();
       FCT.clear();
    }
@@ -485,6 +502,19 @@ void captureSwitches(Switches &Sw) {
             Sw.ConvTies += (N2(I, K).getValue() == Trig);
          }
    }
+   // Shear-mixing regime of the smoothed Richardson number on the active
+   // interfaces: Ri <= 0, 0 < Ri < RiCrit, Ri >= RiCrit
+   const auto &Shear = VM->ComputeVertMixShear;
+   if (Shear.Enabled &&
+       (Tend->VelVertMixTendencyEnable || Tend->TracerVertMixTendencyEnable)) {
+      auto Ri = createHostMirrorCopy(VM->GradRichNumSmoothed);
+      const PassiveReal RiCrit = passive(Shear.ShearRiCrit);
+      for (I4 I = 0; I < CL.NOwned; ++I)
+         for (I4 K = CL.MinLayer(I) + 1; K <= CL.MaxLayer(I); ++K) {
+            const PassiveReal V = passive(Ri(I, K));
+            Sw.Shear.push_back(V <= 0 ? 0 : (V < RiCrit ? 1 : 2));
+         }
+   }
    auto *KPP = KPPMix::getInstance();
    if (KPP && KPP->Enabled && KPP->OSBLDepthIndex.size() > 0) {
       auto Idx = createHostMirrorCopy(KPP->OSBLDepthIndex);
@@ -501,10 +531,10 @@ void captureSwitches(Switches &Sw) {
 
 // Global number of entries that differ between two switch logs, per kind
 struct SwitchFlips {
-   PassiveReal Conv = 0, OSBL = 0, Upwind = 0, FCT = 0;
-   // A branch of J switched (Suite mode: FCT, convection, KPP index; the
-   // upwind sign is a kink, not counted)
-   bool switched() const { return Conv + OSBL + FCT > 0; }
+   PassiveReal Conv = 0, OSBL = 0, Shear = 0, Upwind = 0, FCT = 0;
+   // A branch of J switched (Suite mode: FCT, convection, KPP index, shear
+   // regime; the upwind sign is a kink, not counted)
+   bool switched() const { return Conv + OSBL + Shear + FCT > 0; }
 };
 
 SwitchFlips countFlips(const Switches &A, const Switches &B) {
@@ -515,19 +545,26 @@ SwitchFlips countFlips(const Switches &A, const Switches &B) {
       N += std::max(X.size(), Y.size()) - std::min(X.size(), Y.size());
       return globalSum(N);
    };
-   return {Diff(A.Conv, B.Conv), Diff(A.OSBL, B.OSBL),
-           Diff(A.Upwind, B.Upwind), Diff(A.FCT, B.FCT)};
+   return {Diff(A.Conv, B.Conv),     Diff(A.OSBL, B.OSBL),
+           Diff(A.Shear, B.Shear),   Diff(A.Upwind, B.Upwind),
+           Diff(A.FCT, B.FCT)};
 }
 
 std::string flipString(const SwitchFlips &F) {
    if (FCTLogOn)
-      return fmt::format("conv {} osbl {} upwind {} fct {}", F.Conv, F.OSBL,
-                         F.Upwind, F.FCT);
-   return fmt::format("conv {} osbl {} upwind {}", F.Conv, F.OSBL, F.Upwind);
+      return fmt::format("conv {} osbl {} shear {} upwind {} fct {}", F.Conv,
+                         F.OSBL, F.Shear, F.Upwind, F.FCT);
+   return fmt::format("conv {} osbl {} shear {} upwind {}", F.Conv, F.OSBL,
+                      F.Shear, F.Upwind);
 }
 
 //------------------------------------------------------------------------------
 // Configuration
+
+bool isParamGroup(const std::string &G) {
+   return G == "BottomDragCoeff" || G == "ViscDel2" || G == "ViscDel4" ||
+          G == "BackgroundViscosity" || G == "BackgroundDiffusivity";
+}
 
 struct ADConfig {
    I4 NSteps           = 3;
@@ -544,6 +581,7 @@ struct ADConfig {
    I4 MaxTracers = 1000;
    std::string Family = "Auto"; // Suite mode: SW | Tracer | ThreeD
    bool YInvariant    = false;  // Tracer family: tracers constant in y
+   bool DirPerLoss    = false;  // ThreeD family: a direction per loss
 };
 
 ADConfig readADConfig() {
@@ -573,12 +611,14 @@ ADConfig readADConfig() {
       ADC.get("Family", C.Family);
    if (ADC.existsVar("YInvariant"))
       ADC.get("YInvariant", C.YInvariant);
+   if (ADC.existsVar("DirPerLoss"))
+      ADC.get("DirPerLoss", C.DirPerLoss);
    if (C.Check != "Single" && C.Check != "Suite")
       ABORT_ERROR("ADDriver: unknown Check {}", C.Check);
    if (C.Loss != "SshSquared" && C.Loss != "TracerContent" &&
        C.Loss != "WeightedSum")
       ABORT_ERROR("ADDriver: unknown Loss {}", C.Loss);
-   if (C.Control != "InitialState" && C.Control != "BottomDragCoeff")
+   if (C.Control != "InitialState" && !isParamGroup(C.Control))
       ABORT_ERROR("ADDriver: unknown Control {}", C.Control);
    return C;
 }
@@ -641,10 +681,34 @@ Real localLoss(const ADConfig &C, PassiveReal GlobalArea) {
 //------------------------------------------------------------------------------
 // Control
 
-// The drag coefficients controlled together by Control: BottomDragCoeff
-std::vector<Real *> dragCoeffs() {
-   return {&Tendencies::getDefault()->ExplicitBottomDrag.Coeff,
-           &VertMix::getInstance()->VelVertMixSetup.BottomDragCoeff};
+// The scalar parameters that can be controls, and the group (control name)
+// of each; a group is scaled together
+std::vector<Real *> paramCoeffs() {
+   auto *Tend = Tendencies::getDefault();
+   auto *VM   = VertMix::getInstance();
+   return {&Tend->ExplicitBottomDrag.Coeff,
+           &VM->VelVertMixSetup.BottomDragCoeff,
+           &Tend->VelocityDiffusion.ViscDel2,
+           &Tend->VelocityHyperDiff.ViscDel4,
+           &VM->BackVisc,
+           &VM->BackDiff};
+}
+const std::vector<std::string> ParamGroup{
+    "BottomDragCoeff", "BottomDragCoeff",     "ViscDel2",
+    "ViscDel4",        "BackgroundViscosity", "BackgroundDiffusivity"};
+
+// Whether a parameter group acts in this configuration
+bool paramActive(const std::string &G) {
+   auto *Tend = Tendencies::getDefault();
+   if (G == "ViscDel2")
+      return Tend->VelocityDiffusion.Enabled;
+   if (G == "ViscDel4")
+      return Tend->VelocityHyperDiff.Enabled;
+   if (G == "BackgroundViscosity")
+      return Tend->VelVertMixTendencyEnable;
+   if (G == "BackgroundDiffusivity")
+      return Tend->TracerVertMixTendencyEnable;
+   return true;
 }
 
 // Direction for the initial-state control: d = x * w(global index, layer,
@@ -688,7 +752,7 @@ struct LossSpec {
 // The control of one Suite-mode check
 struct ControlSpec {
    std::string Name, DirName;
-   bool Drag = false;        // else initial state along Dir
+   bool Drag = false;        // a parameter group (Name), else initial state
    std::vector<HostVec> Dir; // h, u, tracers (level 0 shapes)
 };
 
@@ -697,7 +761,7 @@ struct Problem {
    StateRefs S;
    Checkpoint C0;              // state after initialization
    std::vector<HostVec> Dir;   // initial-state direction, per S.Control
-   std::vector<PassiveReal> Coeff0; // drag coefficients at the start
+   std::vector<PassiveReal> Coeff0; // parameters (paramCoeffs) at the start
    TimeInstant T0;
    PassiveReal GlobalArea = 0;
    std::vector<LossSpec> Losses{{"Single", LossKind::Single}};
@@ -808,7 +872,7 @@ std::vector<Real> lossVector(const Problem &P, bool Final, bool Step) {
 // prepareFirstStep.
 void setControl(const Problem &P, PassiveReal Eps) {
    restoreState(P.S, P.C0);
-   auto Coeffs = dragCoeffs();
+   auto Coeffs = paramCoeffs();
    for (size_t J = 0; J < Coeffs.size(); ++J)
       *Coeffs[J] = P.Coeff0[J];
    if (P.Cfg.Control == "InitialState") {
@@ -824,7 +888,8 @@ void setControl(const Problem &P, PassiveReal Eps) {
       }
    } else {
       for (size_t J = 0; J < Coeffs.size(); ++J)
-         *Coeffs[J] = P.Coeff0[J] * (1.0 + Eps);
+         if (ParamGroup[J] == P.Cfg.Control)
+            *Coeffs[J] = P.Coeff0[J] * (1.0 + Eps);
    }
 }
 
@@ -907,9 +972,10 @@ std::vector<PassiveReal> tangentRunV(const Problem &P) {
          P.S.All[P.S.Control[J]].setSeeded(P.C0[P.S.Control[J % 3]],
                                            P.Dir[J % 3]);
    } else {
-      auto Coeffs = dragCoeffs();
+      auto Coeffs = paramCoeffs();
       for (size_t J = 0; J < Coeffs.size(); ++J)
-         Coeffs[J]->setGradient(P.Coeff0[J]);
+         if (ParamGroup[J] == P.Cfg.Control)
+            Coeffs[J]->setGradient(P.Coeff0[J]);
    }
    Stepper->prepareFirstStep(State, Tracers::getAll(0), false);
    std::vector<PassiveReal> Acc(P.Losses.size(), 0.0);
@@ -940,7 +1006,7 @@ PassiveReal tangentRun(const Problem &P) { return tangentRunV(P)[0]; }
 // arrays and of the drag coefficients, per loss
 struct AdjResult {
    std::vector<std::vector<HostVec>> Lambda; // [loss][array of S.All]
-   std::vector<std::array<PassiveReal, 2>> Coeff; // [loss]
+   std::vector<std::vector<PassiveReal>> Coeff; // [loss][paramCoeffs]
 };
 
 AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
@@ -963,8 +1029,10 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
    // array
    const size_t NL = P.Losses.size();
    std::vector<std::vector<HostVec>> Lambda(NL, std::vector<HostVec>(NArr));
-   std::vector<std::array<PassiveReal, 2>> CoeffAdj(NL, {0.0, 0.0});
-   const bool RegDrag  = P.AllControls || P.Cfg.Control == "BottomDragCoeff";
+   const size_t NK = P.Coeff0.size();
+   std::vector<std::vector<PassiveReal>> CoeffAdj(
+       NL, std::vector<PassiveReal>(NK, 0.0));
+   const bool RegDrag  = P.AllControls || isParamGroup(P.Cfg.Control);
    const bool RegState = P.AllControls || P.Cfg.Control == "InitialState";
    double RecSec = 0, EvalSec = 0;
    size_t MaxIds = 0, MismatchTotal = 0;
@@ -979,7 +1047,7 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
       // Inputs
       std::vector<IdVec> InIds(NArr);
       std::vector<Real::Identifier> CoeffIds;
-      auto Coeffs = dragCoeffs();
+      auto Coeffs = paramCoeffs();
       for (size_t K = 0; K < Coeffs.size(); ++K)
          *Coeffs[K] = P.Coeff0[K];
       if (RegDrag) {
@@ -1126,8 +1194,9 @@ PassiveReal adjointDot(const Problem &P, const AdjResult &R, size_t Lk) {
    }
    // Coefficients: every task holds the same scalar parameters, whose
    // adjoint contributions are summed over tasks
-   for (size_t K = 0; K < 2; ++K)
-      Loc += P.Coeff0[K] * R.Coeff[Lk][K];
+   for (size_t K = 0; K < P.Coeff0.size(); ++K)
+      if (ParamGroup[K] == P.Cfg.Control)
+         Loc += P.Coeff0[K] * R.Coeff[Lk][K];
    return globalSum(Loc);
 }
 
@@ -1464,9 +1533,24 @@ TaylorVerdict taylorCheck(PassiveReal J0, PassiveReal Gd,
 
 // Point P at control Ct (direction and kind)
 void useControl(Problem &P, const ControlSpec &Ct) {
-   P.Cfg.Control = Ct.Drag ? "BottomDragCoeff" : "InitialState";
+   P.Cfg.Control = Ct.Drag ? Ct.Name : "InitialState";
    if (!Ct.Drag)
       P.Dir = Ct.Dir;
+}
+
+// The parameter-group controls active in this configuration (a group with a
+// nonzero coefficient whose term is enabled)
+void addParamControls(const Problem &P, std::vector<ControlSpec> &Ctls) {
+   for (size_t K = 0; K < P.Coeff0.size(); ++K) {
+      const std::string &G = ParamGroup[K];
+      if (K > 0 && ParamGroup[K - 1] == G)
+         continue; // first member of its group decides
+      bool NonZero = false;
+      for (size_t J = K; J < P.Coeff0.size() && ParamGroup[J] == G; ++J)
+         NonZero = NonZero || P.Coeff0[J] != 0;
+      if (NonZero && paramActive(G))
+         Ctls.push_back({G, "scale", true, {}});
+   }
 }
 
 std::vector<HostVec> zeroDirs(const Problem &P) {
@@ -1564,7 +1648,7 @@ void runCase(Problem &P, const std::string &Family, const std::string &Case,
                 primalRunV(P, Sign * X, nullptr, nullptr, nullptr, &SwP));
             const SwitchFlips F = countFlips(Sw0, SwP);
             SwR.push_back(Log == LogMode::FCT    ? F.FCT > 0
-                          : Log == LogMode::Vert ? F.Conv + F.OSBL > 0
+                          : Log == LogMode::Vert ? F.Conv + F.OSBL + F.Shear > 0
                                                  : false);
             Fl.push_back(flipString(F));
          }
@@ -1705,8 +1789,7 @@ void familySW(Problem &P, PassiveReal Sec) {
                             -1, 34);
       Ctls.push_back(C);
    }
-   if (P.Coeff0[0] != 0 || P.Coeff0[1] != 0)
-      Ctls.push_back({"BottomDragCoeff", "scale", true, {}});
+   addParamControls(P, Ctls);
    runCase(P, "SW", "-", L, Ctls, LogMode::None, EpsDefault, EpsParamSW, true,
            Sec);
 }
@@ -1744,21 +1827,31 @@ void familyThreeD(Problem &P, PassiveReal Sec) {
          M.W.push_back(gauss(Dcmp->CellIDH(C), 0, 300, 44));
       L.push_back(M);
    }
-   std::vector<ControlSpec> Ctls;
-   {
-      ControlSpec C{"initial T", "scaled", false, zeroDirs(P)};
-      C.Dir[2] = kField(RT, T0, -1, 45);
-      Ctls.push_back(C);
+   // the controls, with directions drawn from seeds offset by Off
+   auto controls = [&](I8 Off) {
+      std::vector<ControlSpec> Ctls;
+      {
+         ControlSpec C{"initial T", "scaled", false, zeroDirs(P)};
+         C.Dir[2] = kField(RT, T0, -1, 45 + Off);
+         Ctls.push_back(C);
+      }
+      {
+         ControlSpec C{"initial u", "scaled", false, zeroDirs(P)};
+         C.Dir[1] = kField(RU, U0, -1, 46 + Off);
+         Ctls.push_back(C);
+      }
+      addParamControls(P, Ctls);
+      return Ctls;
+   };
+   if (!P.Cfg.DirPerLoss) {
+      runCase(P, "ThreeD", "-", L, controls(0), LogMode::Vert, EpsDefault,
+              EpsDefault, false, Sec);
+      return;
    }
-   {
-      ControlSpec C{"initial u", "scaled", false, zeroDirs(P)};
-      C.Dir[1] = kField(RU, U0, -1, 46);
-      Ctls.push_back(C);
-   }
-   if (P.Coeff0[0] != 0 || P.Coeff0[1] != 0)
-      Ctls.push_back({"BottomDragCoeff", "scale", true, {}});
-   runCase(P, "ThreeD", "-", L, Ctls, LogMode::Vert, EpsDefault, EpsDefault,
-           false, Sec);
+   // a new direction per loss: one case per loss
+   for (size_t Lk = 0; Lk < L.size(); ++Lk)
+      runCase(P, "ThreeD", "-", {L[Lk]}, controls(100 * (Lk + 1)),
+              LogMode::Vert, EpsDefault, EpsDefault, false, Sec);
 }
 
 void familyTracer(Problem &P, PassiveReal Sec) {
@@ -1981,7 +2074,7 @@ int main(int argc, char **argv) {
       P.S   = stateRefs();
       P.C0  = saveState(P.S);
       P.T0  = TimeStepper::getDefault()->getClock()->getCurrentTime();
-      for (Real *X : dragCoeffs()) {
+      for (Real *X : paramCoeffs()) {
 #ifdef OMEGA_AD_FORWARD
          // remove the hard-wired seed set in Tendencies::readConfig
          X->setGradient(0.0);
@@ -2003,6 +2096,14 @@ int main(int argc, char **argv) {
                P.Cfg.Control == "BottomDragCoeff"
                    ? fmt::format(" (explicit {}, implicit {})", P.Coeff0[0],
                                  P.Coeff0[1])
+               : isParamGroup(P.Cfg.Control)
+                   ? fmt::format(" ({})", [&] {
+                        std::string V;
+                        for (size_t K = 0; K < P.Coeff0.size(); ++K)
+                           if (ParamGroup[K] == P.Cfg.Control)
+                              V += fmt::format("{} ", P.Coeff0[K]);
+                        return V;
+                     }())
                    : std::string(""));
 
       if (P.Cfg.Check == "Suite") {

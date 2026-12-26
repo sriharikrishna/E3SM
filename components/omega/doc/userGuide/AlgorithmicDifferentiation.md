@@ -56,13 +56,16 @@ AD:
   NSteps: 3                  # time steps
   Loss: SshSquared           # SshSquared | TracerContent | WeightedSum
   LossTracer: 0              # tracer index for TracerContent
-  Control: InitialState      # InitialState (h, u, tracers) | BottomDragCoeff
+  Control: InitialState      # InitialState (h, u, tracers) | BottomDragCoeff |
+                             # ViscDel2 | ViscDel4 | BackgroundViscosity |
+                             # BackgroundDiffusivity
   FDEpsilons: [1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7, 1.0e-8]
   Check: Single              # Single | Suite
   Family: ThreeD             # Suite mode: SW | Tracer | ThreeD
   YInvariant: false          # Suite mode, Tracer family (merry_go_round)
   Taylor: true               # Suite mode: Taylor tests (default: reverse only)
   MaxTracers: 1000           # Suite mode: tracers used as controls
+  DirPerLoss: false          # Suite mode, ThreeD: a new direction per loss
 ```
 
 With `Check: Suite` the driver runs a suite of per-control gradient checks.
@@ -85,7 +88,12 @@ The task family selects the losses, controls and directions:
 |---|---|---|---|---|
 | SW | manufactured solution, geostrophic, gyre | SshSquared, WeightedSum(u), Misfit(ssh), RegionIntegral(ssh) | h, u (Gaussian, scaled), drag | none |
 | Tracer | merry-go-round, cosine bell, sphere transport | per tracer: Region, Misfit | tracer, u (random and limiter-preserving) | horizontal FCT branches of the tracer; steps to 1e-9 |
-| ThreeD | all others | SshSquared, WeightedSum(T), Misfit(u), RegionTracerContent(T), TimeIntegrated(WeightedSum(ssh)) | all tracers, u (randn times \|x\|), drag | convective trigger, KPP index |
+| ThreeD | all others | SshSquared, WeightedSum(T), Misfit(u), RegionTracerContent(T), TimeIntegrated(WeightedSum(ssh)) | all tracers, u (randn times \|x\|), parameters | convective trigger, KPP index, shear-mixing regime |
+
+Parameter controls are the scalar groups BottomDragCoeff (explicit and
+implicit drag together), ViscDel2, ViscDel4, BackgroundViscosity and
+BackgroundDiffusivity, each scaled by 1 + e; a group is used when its term is
+enabled and its coefficient is nonzero. The SW family uses them too.
 
 Each test is also judged with the switch log ignored (`status_nolog`). The
 horizontal FCT branches are logged through
@@ -93,9 +101,9 @@ horizontal FCT branches are logged through
 unset in `omega.exe`.
 
 Limitations:
-- one direction per control, shared by all losses;
-- drag is the only parameter control;
-- no shear-regime or vertical-FCT switch log;
+- one direction per control, shared by all losses, unless `DirPerLoss`;
+- only scalar parameters (no forcing fields) as parameter controls;
+- no vertical-FCT switch log;
 - `NSteps` is the same for every task.
 
 The AD builds trap floating-point exceptions (divide by zero, invalid,
@@ -178,3 +186,21 @@ by the 1e-10 velocity-scale floor this gives a bulk Richardson number up to
 at the top level; 2 accumulates the surface-layer density as an anomaly from
 the top-level density, which is exactly 0 at the top level and also less
 sensitive to round-off below.
+
+### Recommended settings
+
+The defaults give the derivative of the code as written. For gradients that
+should not depend on round-off, use:
+
+| Setting | Where | Why |
+| ------- | ----- | --- |
+| `Advection: FCTDerivative: Band` | configurations whose tracers start uniform or nearly so (overflow, seamount, single-column Ekman, baroclinic channel) | in quiet cells the limiter factors sit at their kinks, and round-off picks the side; Band gives the same gradient on every back end and code version |
+| `Advection: FCTDerivative: Stock` | everywhere else | without quiet cells Band and Stock coincide |
+| `VertMix: KPP: OSBLDepthDerivative: Frozen` | KPP configurations | the depth derivative is dominated by the `0/(floor)` bulk Richardson number term in mixed layers |
+| `VertMix: Convective: TriggerBVF: -1.0e-12` | configurations with uniform columns (overflow) | the trigger `N^2 < TriggerBVF` is a step in the diffusivity and has no derivative; with the stock value 0, round-off `N^2` in uniform columns switches convection on and off |
+| `VertMix: KPP: OSBLIndexTieTolerance: 1.0e-10`, `TopBuoyancyJumpFix: 2` | KPP configurations where reproducibility matters (realistic global) | see KPP round-off options |
+
+The convective trigger has no derivative option: its derivative is zero on
+either side of the step, so the only remedy is to keep round-off from
+crossing it. The last two rows change model values (by round-off-sized
+amounts in quiet regions); the others change only derivatives.
