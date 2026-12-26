@@ -23,6 +23,7 @@
 #include "VertCoord.h"
 #ifdef USE_CODIPACK
 #include "FCTDerivative.h"
+#include <functional>
 #endif
 
 #include <cmath> // for std::copysign
@@ -747,6 +748,16 @@ class TracerHorzAdvOnCell {
    // AD option Advection:FCTDerivative (Stock | Band | Frozen) and
    // FCTDerivativeTol: derivative rule of the limiter (values unchanged)
    FCTDeriv::Option FCTDerivOpt;
+   // Switch log of the AD driver (drivers/ad): if set, called on the host
+   // for every tracer L once the limiter factors are computed (before the
+   // high-order flux is rescaled), with the thickness flux. Unset in omega.exe.
+   using SwitchLogFn = std::function<void(I4, const TracerHorzAdvOnCell &,
+                                          const Array2DReal &)>;
+   static inline SwitchLogFn SwitchLogHook;
+   const Array2DReal &fctTracerCur() const { return TracerCur; }
+   const Array2DReal &fctHighOrderFlx() const { return HighOrderFlx; }
+   const Array2DReal &fctFlxIn() const { return FlxIn; }
+   const Array2DReal &fctFlxOut() const { return FlxOut; }
 #endif
    // coefficient for blending high-order terms
    Real Coef3rdOrder = 0.25;

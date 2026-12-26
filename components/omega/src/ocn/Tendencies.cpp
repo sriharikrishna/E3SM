@@ -1239,6 +1239,11 @@ void Tendencies::computeTracerTendenciesOnly(
                    LocTracerHorzAdv.FCTFluxInOut(Team, ICell, Dt,
                                                  LocPseudoThickCell);
                 });
+#ifdef USE_CODIPACK
+            if (TracerHorzAdvOnCell::SwitchLogHook)
+               TracerHorzAdvOnCell::SwitchLogHook(L, LocTracerHorzAdv,
+                                                  LocFluxPseudoThickEdge);
+#endif
             parallelForOuter(
                 "Tend:FCTRescaleHighOrderFlux", {Mesh->NEdgesHaloH(0)},
                 KOKKOS_LAMBDA(int IEdge, const TeamMember &Team) {

@@ -57,7 +57,45 @@ AD:
   LossTracer: 0              # tracer index for TracerContent
   Control: InitialState      # InitialState (h, u, tracers) | BottomDragCoeff
   FDEpsilons: [1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7, 1.0e-8]
+  Check: Single              # Single | Suite
+  Family: ThreeD             # Suite mode: SW | Tracer | ThreeD
+  YInvariant: false          # Suite mode, Tracer family (merry_go_round)
+  Taylor: true               # Suite mode: Taylor tests (default: reverse only)
+  MaxTracers: 1000           # Suite mode: tracers used as controls
 ```
+
+With `Check: Suite` the driver runs a suite of per-control gradient checks.
+It runs several controls one at a time and several losses at once: one
+reverse sweep gives the gradient of every loss, and one tangent run per
+control gives every loss's directional derivative. Each (loss, control) pair
+gets a Taylor remainder test, |J(e) - J0 - e g.d|, judged against a noise
+estimate from very small steps, with these verdicts:
+- `slope`: the remainder falls like e^2 over three consecutive steps;
+- `fd`: the finite difference agrees to 1e-6;
+- `noise`: every remainder is at the round-off of J;
+- `central`: central differences agree (fallback);
+- `fail`;
+- `insensitive` or `switched`: not testable. `switched` means fewer than
+  three steps leave the logged switches unchanged.
+
+The task family selects the losses, controls and directions:
+
+| Family | Tasks | Losses | Controls (directions) | Switch log |
+|---|---|---|---|---|
+| SW | manufactured solution, geostrophic, gyre | SshSquared, WeightedSum(u), Misfit(ssh), RegionIntegral(ssh) | h, u (Gaussian, scaled), drag | none |
+| Tracer | merry-go-round, cosine bell, sphere transport | per tracer: Region, Misfit | tracer, u (random and limiter-preserving) | horizontal FCT branches of the tracer; steps to 1e-9 |
+| ThreeD | all others | SshSquared, WeightedSum(T), Misfit(u), RegionTracerContent(T), TimeIntegrated(WeightedSum(ssh)) | all tracers, u (randn times \|x\|), drag | convective trigger, KPP index |
+
+Each test is also judged with the switch log ignored (`status_nolog`). The
+horizontal FCT branches are logged through
+`TracerHorzAdvOnCell::SwitchLogHook`. The hook exists only in AD builds and is
+unset in `omega.exe`.
+
+Limitations:
+- one direction per control, shared by all losses;
+- drag is the only parameter control;
+- no shear-regime or vertical-FCT switch log;
+- `NSteps` is the same for every task.
 
 The AD builds trap floating-point exceptions (divide by zero, invalid,
 overflow) in both drivers. Set the environment variable `OMEGA_NO_FPE_TRAP` to
