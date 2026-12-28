@@ -256,7 +256,7 @@ void SplitExplicitRK2Stepper::computeTransportVelocity(OceanState *State,
    Array2DReal PseudoThickCell = State->getPseudoThickness(TimeLevel);
    Array1DReal BtrFlux         = SEScratch.BarotropicFlux;
    const Real LocSplitFactor   = SEConfig.SplitFactor;
-   constexpr ConstReal RhoGravity   = RhoSw * Gravity;
+   constexpr ConstReal RhoGravity = RhoSw * Gravity;
 
    OMEGA_SCOPE(MinLayerEdgeBot, VCoord->MinLayerEdgeBot);
    OMEGA_SCOPE(MaxLayerEdgeTop, VCoord->MaxLayerEdgeTop);

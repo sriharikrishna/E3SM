@@ -426,7 +426,8 @@ Error testDenMixedLayerDepth(bool SetupExact) {
 
                  Real Dens;
                  if (SetupExact) {
-                    Dens = K < KDen ? Real(RhoSw) : Real(RhoSw + (1 + 1e-6) * DenThreshold);
+                    Dens = K < KDen ? Real(RhoSw)
+                                    : Real(RhoSw + (1 + 1e-6) * DenThreshold);
                  } else {
                     Dens = RhoSw + DenThreshold * (Depth / ExactDepth) *
                                        (Depth / ExactDepth);

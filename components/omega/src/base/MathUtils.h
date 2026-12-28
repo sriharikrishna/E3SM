@@ -307,8 +307,8 @@ pow(const codi::ComputeExpression<R, Op, Args...> &X) {
 // Both arguments active (or expressions); excludes built-in floating-point
 // arguments, which the overloads below handle.
 template <class T1, class T2, class TR = PassiveReal, class TA = PassiveReal>
-   requires((IsActiveArg<T1> || IsActiveArg<T2>) &&
-            !std::floating_point<T1> && !std::floating_point<T2>)
+   requires((IsActiveArg<T1> || IsActiveArg<T2>) && !std::floating_point<T1> &&
+            !std::floating_point<T2>)
 KOKKOS_INLINE_FUNCTION bool
 isApprox(T1 X, T2 Y, TR RTol = defaultRelativeTolerance<PassiveReal>,
          TA ATol = 0) {

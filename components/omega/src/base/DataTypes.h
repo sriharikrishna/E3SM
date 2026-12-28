@@ -23,10 +23,10 @@
 #endif
 
 #ifdef USE_MEDIPACK
-#include <medi/medi.hpp>
 #include <codi.hpp>
 #include <codi/tools/mpi/codiMpiTypes.hpp>
- 
+#include <medi/medi.hpp>
+
 using namespace medi;
 
 #endif
@@ -147,12 +147,12 @@ using HostMemInvLayout = MemInvLayout;
    using N##4D##T = Kokkos::V<T ****, ML, MS>; \
    using N##5D##T = Kokkos::V<T *****, ML, MS>;
 
-#define MAKE_OMEGA_VIEW_TYPES(N, V, ML, MS) \
-   MAKE_OMEGA_VIEW_DIMS(N, V, I4, ML, MS)   \
-   MAKE_OMEGA_VIEW_DIMS(N, V, I8, ML, MS)   \
-   MAKE_OMEGA_VIEW_DIMS(N, V, R4, ML, MS)   \
-   MAKE_OMEGA_VIEW_DIMS(N, V, R8, ML, MS)   \
-   MAKE_OMEGA_VIEW_DIMS(N, V, PassiveReal, ML, MS)\
+#define MAKE_OMEGA_VIEW_TYPES(N, V, ML, MS)        \
+   MAKE_OMEGA_VIEW_DIMS(N, V, I4, ML, MS)          \
+   MAKE_OMEGA_VIEW_DIMS(N, V, I8, ML, MS)          \
+   MAKE_OMEGA_VIEW_DIMS(N, V, R4, ML, MS)          \
+   MAKE_OMEGA_VIEW_DIMS(N, V, R8, ML, MS)          \
+   MAKE_OMEGA_VIEW_DIMS(N, V, PassiveReal, ML, MS) \
    MAKE_OMEGA_VIEW_DIMS(N, V, Real, ML, MS)
 
 // Aliases for Kokkos device arrays of various dimensions and types
@@ -171,80 +171,77 @@ inline constexpr bool isKokkosArray = Kokkos::is_view<T>::value;
 
 #ifdef USE_CODIPACK
 // This specialization is needed to support Kokkos reductions on CoDiPACK types.
-template<>
-struct Kokkos::reduction_identity<decltype(OMEGA::Real(1))> {
-  static KOKKOS_INLINE_FUNCTION auto max() {
-    return Kokkos::reduction_identity<OMEGA::PassiveReal>::max();
-  }
-  static KOKKOS_INLINE_FUNCTION auto min() {
-    return Kokkos::reduction_identity<OMEGA::PassiveReal>::min();
-  }
-  static KOKKOS_INLINE_FUNCTION auto sum() {
-    return Kokkos::reduction_identity<OMEGA::PassiveReal>::sum();
-  }
+template <> struct Kokkos::reduction_identity<decltype(OMEGA::Real(1))> {
+   static KOKKOS_INLINE_FUNCTION auto max() {
+      return Kokkos::reduction_identity<OMEGA::PassiveReal>::max();
+   }
+   static KOKKOS_INLINE_FUNCTION auto min() {
+      return Kokkos::reduction_identity<OMEGA::PassiveReal>::min();
+   }
+   static KOKKOS_INLINE_FUNCTION auto sum() {
+      return Kokkos::reduction_identity<OMEGA::PassiveReal>::sum();
+   }
 };
 
 namespace Kokkos {
-  KOKKOS_INLINE_FUNCTION bool isfinite(const OMEGA::Real & x)
-  {
-    return codi::isfinite(x);
-  }
-#define KOKKOS_CODI_MATH(fun)                                    \
-  KOKKOS_INLINE_FUNCTION OMEGA::Real fun (const OMEGA::Real & x) \
-  {                                                              \
-    return codi::fun (x);                                        \
-  }
-  KOKKOS_CODI_MATH(sqrt);
-  KOKKOS_CODI_MATH(abs);
-  KOKKOS_CODI_MATH(fabs);
-  KOKKOS_CODI_MATH(sin);
-  KOKKOS_CODI_MATH(cos);
-  KOKKOS_CODI_MATH(tan);
-  KOKKOS_CODI_MATH(tanh);
-  KOKKOS_CODI_MATH(exp);
-  KOKKOS_CODI_MATH(acos);
-  KOKKOS_CODI_MATH(asin);
-  KOKKOS_CODI_MATH(atan);
-  KOKKOS_CODI_MATH(log);
-  KOKKOS_CODI_MATH(log10);
-  KOKKOS_CODI_MATH(log2);
-  KOKKOS_CODI_MATH(erf);
-  KOKKOS_CODI_MATH(erfc);
+KOKKOS_INLINE_FUNCTION bool isfinite(const OMEGA::Real &x) {
+   return codi::isfinite(x);
+}
+#define KOKKOS_CODI_MATH(fun)                                     \
+   KOKKOS_INLINE_FUNCTION OMEGA::Real fun(const OMEGA::Real &x) { \
+      return codi::fun(x);                                        \
+   }
+KOKKOS_CODI_MATH(sqrt);
+KOKKOS_CODI_MATH(abs);
+KOKKOS_CODI_MATH(fabs);
+KOKKOS_CODI_MATH(sin);
+KOKKOS_CODI_MATH(cos);
+KOKKOS_CODI_MATH(tan);
+KOKKOS_CODI_MATH(tanh);
+KOKKOS_CODI_MATH(exp);
+KOKKOS_CODI_MATH(acos);
+KOKKOS_CODI_MATH(asin);
+KOKKOS_CODI_MATH(atan);
+KOKKOS_CODI_MATH(log);
+KOKKOS_CODI_MATH(log10);
+KOKKOS_CODI_MATH(log2);
+KOKKOS_CODI_MATH(erf);
+KOKKOS_CODI_MATH(erfc);
 #undef KOKKOS_CODI_MATH
 
-  KOKKOS_INLINE_FUNCTION bool isnan(const OMEGA::Real &x) {
-    return codi::isnan(x);
-  }
-  KOKKOS_INLINE_FUNCTION bool isinf(const OMEGA::Real &x) {
-    return codi::isinf(x);
-  }
+KOKKOS_INLINE_FUNCTION bool isnan(const OMEGA::Real &x) {
+   return codi::isnan(x);
+}
+KOKKOS_INLINE_FUNCTION bool isinf(const OMEGA::Real &x) {
+   return codi::isinf(x);
+}
 
-  // Binary functions; mixed arguments convert to Real.
-#define KOKKOS_CODI_MATH2(fun, codifun)                          \
-  KOKKOS_INLINE_FUNCTION OMEGA::Real fun(const OMEGA::Real &a,   \
-                                         const OMEGA::Real &b) { \
-    return codi::codifun(a, b);                                  \
-  }
-  KOKKOS_CODI_MATH2(fmax, fmax);
-  KOKKOS_CODI_MATH2(fmin, fmin);
-  KOKKOS_CODI_MATH2(pow, pow);
-  KOKKOS_CODI_MATH2(atan2, atan2);
-  KOKKOS_CODI_MATH2(copysign, copysign);
+// Binary functions; mixed arguments convert to Real.
+#define KOKKOS_CODI_MATH2(fun, codifun)                           \
+   KOKKOS_INLINE_FUNCTION OMEGA::Real fun(const OMEGA::Real &a,   \
+                                          const OMEGA::Real &b) { \
+      return codi::codifun(a, b);                                 \
+   }
+KOKKOS_CODI_MATH2(fmax, fmax);
+KOKKOS_CODI_MATH2(fmin, fmin);
+KOKKOS_CODI_MATH2(pow, pow);
+KOKKOS_CODI_MATH2(atan2, atan2);
+KOKKOS_CODI_MATH2(copysign, copysign);
 #undef KOKKOS_CODI_MATH2
 
-  // max/min with mixed arguments (passive literal, active Real, CoDiPack
-  // expression). Kokkos' own max/min are templates on a single type T and
-  // cannot deduce T from mixed arguments. A non-template overload is
-  // preferred over the template when both match exactly.
-#define KOKKOS_CODI_MINMAX(fun)                                  \
-  KOKKOS_INLINE_FUNCTION OMEGA::Real fun(const OMEGA::Real &a,   \
-                                         const OMEGA::Real &b) { \
-    return codi::fun(a, b);                                      \
-  }
-  KOKKOS_CODI_MINMAX(max);
-  KOKKOS_CODI_MINMAX(min);
+// max/min with mixed arguments (passive literal, active Real, CoDiPack
+// expression). Kokkos' own max/min are templates on a single type T and
+// cannot deduce T from mixed arguments. A non-template overload is
+// preferred over the template when both match exactly.
+#define KOKKOS_CODI_MINMAX(fun)                                   \
+   KOKKOS_INLINE_FUNCTION OMEGA::Real fun(const OMEGA::Real &a,   \
+                                          const OMEGA::Real &b) { \
+      return codi::fun(a, b);                                     \
+   }
+KOKKOS_CODI_MINMAX(max);
+KOKKOS_CODI_MINMAX(min);
 #undef KOKKOS_CODI_MINMAX
-}
+} // namespace Kokkos
 #endif
 
 namespace OMEGA {
@@ -271,8 +268,7 @@ template <typename T> KOKKOS_INLINE_FUNCTION T passive(T x) { return x; }
 /// templated on the scalar type). Converting to Real keeps the derivative;
 /// converting an active value to any other type goes through passive() and
 /// drops it (AD-PASSIVE). Without CoDiPack this is exactly static_cast.
-template <typename T, typename S>
-KOKKOS_INLINE_FUNCTION T castTo(const S &x) {
+template <typename T, typename S> KOKKOS_INLINE_FUNCTION T castTo(const S &x) {
 #ifdef USE_CODIPACK
    if constexpr (std::is_same_v<T, Real>) {
       return Real(x);
@@ -290,7 +286,7 @@ KOKKOS_INLINE_FUNCTION T castTo(const S &x) {
 #ifdef USE_MEDIPACK
 using MpiTypes = codi::CoDiMpiTypes<OMEGA::Real>;
 
-inline MpiTypes* mpiTypes;
+inline MpiTypes *mpiTypes;
 #else
 // Without MeDiPack the AMPI_* names used by the AD-capable code map directly
 // onto plain MPI, so the plain build calls exactly the same MPI routines.
@@ -301,9 +297,9 @@ using AMPI_Comm    = MPI_Comm;
 using AMPI_Request = MPI_Request;
 #define AMPI_SUM MPI_SUM
 
-#define OMEGA_AMPI_FORWARD(name)                                       \
+#define OMEGA_AMPI_FORWARD(name)                                        \
    template <typename... Args> inline int AMPI_##name(Args &&...args) { \
-      return MPI_##name(std::forward<Args>(args)...);                  \
+      return MPI_##name(std::forward<Args>(args)...);                   \
    }
 OMEGA_AMPI_FORWARD(Init)
 OMEGA_AMPI_FORWARD(Finalize)

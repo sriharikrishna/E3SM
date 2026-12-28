@@ -225,7 +225,7 @@ template <typename ArrayT> class PseudoToGeometricOp : public AnalysisOperator {
                 Real SpecVolHoriz = getSpecVol(IHoriz, 0);
                 LocOutput(IHoriz) =
                     castTo<ScalarT>((RhoSw * SpecVolHoriz) *
-                                         static_cast<Real>(PseudoData(IHoriz)));
+                                    static_cast<Real>(PseudoData(IHoriz)));
              });
 
       } else if constexpr (InputRank == 2) {

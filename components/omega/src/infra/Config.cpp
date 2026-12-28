@@ -292,7 +292,7 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
 // Retrieves an CodiPack real value from the Config based on name
 // Returns a fail error code if the variable does not exist
 Error Config::get(const std::string &VarName, // [in] name of variable to get
-                  Real &Value                   // [out] value of the variable
+                  Real &Value                 // [out] value of the variable
 ) {
    Error Err; // success error code
 
@@ -557,7 +557,7 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
 // Retrieves a vector of CoDiPack Real values from the Config based on name
 // Returns a fail error code if the variable does not exist
 Error Config::get(const std::string &VarName, // [in] name of variable to get
-                  std::vector<Real> &Vector     // [out] vector to retrieve
+                  std::vector<Real> &Vector   // [out] vector to retrieve
 ) {
    Error Err; // success error code
 
@@ -579,12 +579,16 @@ Error Config::get(const std::string &VarName, // [in] name of variable to get
          }
 
       } else { // not a sequence (vector) so log an error
-         RETURN_ERROR(Err, ErrorCode::Fail,
-                      "Config get CoDiPack Real vector: entry not a sequence {}", VarName);
+         RETURN_ERROR(
+             Err, ErrorCode::Fail,
+             "Config get CoDiPack Real vector: entry not a sequence {}",
+             VarName);
       }
    } else { // Node with that name does not exist
-      RETURN_ERROR(Err, ErrorCode::Fail,
-                   "Config get CoDiPack Real vector: could not find variable {}", VarName);
+      RETURN_ERROR(
+          Err, ErrorCode::Fail,
+          "Config get CoDiPack Real vector: could not find variable {}",
+          VarName);
    }
 
    return Err;

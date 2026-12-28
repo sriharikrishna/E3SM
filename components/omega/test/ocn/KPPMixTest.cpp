@@ -47,7 +47,7 @@ constexpr ConstReal BLDRTol = RTol;
 
 constexpr ConstReal LayerThickness = 10.0_Real;
 constexpr ConstReal TestOSBLDepth  = 40.0_Real;
-constexpr I4 TestOSBLIndex    = 3;
+constexpr I4 TestOSBLIndex         = 3;
 
 std::unique_ptr<Clock> TestClock;
 Clock *TestClockPtr = nullptr;
@@ -238,9 +238,9 @@ void testShapeFunctions() {
 
           const Real SigmaClamped =
               Math::max(-1.0_Real, Math::min(0.0_Real, Sigma));
-          const Real SigmaMu         = -SigmaClamped;
-          const Real OneMinus        = 1.0_Real - SigmaMu;
-          const Real ExpectedSimple  = SigmaMu * OneMinus * OneMinus;
+          const Real SigmaMu              = -SigmaClamped;
+          const Real OneMinus             = 1.0_Real - SigmaMu;
+          const Real ExpectedSimple       = SigmaMu * OneMinus * OneMinus;
           constexpr ConstReal ShapeAtBase = 0.125_Real;
           const Real Smooth =
               SigmaMu * SigmaMu * (3.0_Real - 2.0_Real * SigmaMu);
@@ -721,9 +721,9 @@ void testConvectionOnlyCoefficients() {
    const Real WS = VonKar * Math::pow(KPP::CMoS * SigmaLoc * TestOSBLDepth *
                                           VonKar * 1.0e-7_Real,
                                       1.0_Real / 3.0_Real);
-   constexpr ConstReal Shape    = 0.125_Real;
-   const Real ExpectedVisc = TestOSBLDepth * WM * Shape;
-   const Real ExpectedDiff = TestOSBLDepth * WS * Shape;
+   constexpr ConstReal Shape = 0.125_Real;
+   const Real ExpectedVisc   = TestOSBLDepth * WM * Shape;
+   const Real ExpectedDiff   = TestOSBLDepth * WS * Shape;
 
    int NumErrors = 0;
    for (I4 ICell = 0; ICell < Mesh->NCellsAll; ++ICell) {
@@ -817,14 +817,14 @@ void testMatchBothInteriorCoefficients() {
    const auto VertDiffH = createHostMirrorCopy(KPPInstance->VertDiff);
    const auto VertViscH = createHostMirrorCopy(KPPInstance->VertVisc);
    const auto NonLocalH = createHostMirrorCopy(KPPInstance->VertNonLocalFlux);
-   constexpr ConstReal Sigma = -0.5_Real;
+   constexpr ConstReal Sigma         = -0.5_Real;
    constexpr ConstReal SimpleShape   = 0.125_Real;
    constexpr ConstReal SmoothAtSigma = 0.5_Real;
-   const Real TurbVel           = VonKar * 0.02_Real;
-   const Real ExpectedDiffMid   = TestOSBLDepth * TurbVel * SimpleShape +
-                                  SmoothAtSigma * ExpectedInteriorDiff;
-   const Real ExpectedViscMid   = TestOSBLDepth * TurbVel * SimpleShape +
-                                  SmoothAtSigma * ExpectedInteriorVisc;
+   const Real TurbVel                = VonKar * 0.02_Real;
+   const Real ExpectedDiffMid        = TestOSBLDepth * TurbVel * SimpleShape +
+                                       SmoothAtSigma * ExpectedInteriorDiff;
+   const Real ExpectedViscMid        = TestOSBLDepth * TurbVel * SimpleShape +
+                                       SmoothAtSigma * ExpectedInteriorVisc;
    const Real MatchDiffShape = ExpectedInteriorDiff / (TestOSBLDepth * TurbVel);
    // The non-local shape is independent of MatchTechnique, so gamma still
    // follows the unmatched scalar shape and vanishes at the OSBL base.
@@ -883,7 +883,7 @@ void testEnhancedDiffusion() {
    auto VertViscH = createHostMirrorCopy(KPPInstance->VertVisc);
    auto NonLocalH = createHostMirrorCopy(KPPInstance->VertNonLocalFlux);
    constexpr ConstReal OutsideDelta = 0.5_Real;
-   const Real OutsideSigma     = -35.0_Real / TestOSBLDepth;
+   const Real OutsideSigma          = -35.0_Real / TestOSBLDepth;
    const Real OutsideProfile =
        TestOSBLDepth * VonKar * 0.02_Real * KPP::kppShapeScalar(OutsideSigma);
    const Real ExpectedOutside = OutsideDelta * (1.0_Real - OutsideDelta) *
@@ -906,8 +906,8 @@ void testEnhancedDiffusion() {
 
    constexpr ConstReal InsideDelta         = 0.7_Real;
    constexpr ConstReal OneMinusInsideDelta = 1.0_Real - InsideDelta;
-   const Real KtupSigma               = -25.0_Real / InsideOSBLDepth;
-   const Real TargetSigma             = -30.0_Real / InsideOSBLDepth;
+   const Real KtupSigma                    = -25.0_Real / InsideOSBLDepth;
+   const Real TargetSigma                  = -30.0_Real / InsideOSBLDepth;
    const Real KtupProfile =
        InsideOSBLDepth * VonKar * 0.02_Real * KPP::kppShapeScalar(KtupSigma);
    const Real TargetProfile =
@@ -1257,8 +1257,9 @@ void testOSBLDepth() {
    deepCopy(BVF, 1.0_Real);
    deepCopy(IceFraction, 0.0_Real);
 
-   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
-   constexpr ConstReal TestN     = 1.0_Real;
+   constexpr ConstReal RiScaling =
+       1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal TestN = 1.0_Real;
    const Real UnresolvedShearConstant =
        Math::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);
@@ -1433,7 +1434,7 @@ void testOSBLDepth() {
        createHostMirrorCopy(KPPInstance->BulkRichardsonNumber);
    const auto ResolvedShearH =
        createHostMirrorCopy(KPPInstance->BulkRichardsonShear);
-   NumErrors                            = 0;
+   NumErrors                                 = 0;
    constexpr ConstReal ExpectedResolvedShear = 0.2_Real;
    const Real ExpectedShearedRi = RiScaling * ExpectedDeltaB * 25.0_Real /
                                   (ExpectedResolvedShear + ExpectedVt2);
@@ -1519,7 +1520,8 @@ void testBoundaryLayerNonuniformThickness() {
    OMEGA_SCOPE(MinLayerCell, VCoord->MinLayerCell);
    OMEGA_SCOPE(MaxLayerCell, VCoord->MaxLayerCell);
 
-   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal RiScaling =
+       1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
    constexpr ConstReal TestN     = 1.0_Real;
    constexpr ConstReal TestUStar = 0.02_Real;
    const Real UnresolvedShearConstant =
@@ -1630,9 +1632,9 @@ void testBoundaryLayerNonuniformThickness() {
    constexpr ConstReal RiPrevious = 0.05_Real;
    constexpr ConstReal RiAbove    = 0.10_Real;
    constexpr ConstReal RiBelow    = 0.40_Real;
-   const Real Slope          = (RiAbove - RiPrevious) / (ZAbove - ZPrevious);
-   const Real H              = ZBelow - ZAbove;
-   const Real Quadratic      = (RiBelow - RiAbove - Slope * H) / (H * H);
+   const Real Slope     = (RiAbove - RiPrevious) / (ZAbove - ZPrevious);
+   const Real H         = ZBelow - ZAbove;
+   const Real Quadratic = (RiBelow - RiAbove - Slope * H) / (H * H);
    const Real Discriminant =
        Slope * Slope - 4.0_Real * Quadratic * (RiAbove - 0.25_Real);
    const Real ExpectedBLD =
@@ -1832,8 +1834,9 @@ void testSshOffsetInvariance() {
    deepCopy(BVF, 1.0_Real);
    deepCopy(IceFraction, 0.0_Real);
 
-   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
-   constexpr ConstReal TestN     = 1.0_Real;
+   constexpr ConstReal RiScaling =
+       1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal TestN = 1.0_Real;
    const Real UnresolvedShearConstant =
        Math::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);
@@ -2050,7 +2053,8 @@ void testBoundaryLayerLangmuir() {
    constexpr ConstReal TestUStar = 0.02_Real;
    constexpr ConstReal TestB0    = -1.0e-7_Real;
    constexpr ConstReal TestN     = 1.0_Real;
-   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal RiScaling =
+       1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
    const Real UnresolvedShearConstant =
        Math::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);
@@ -2122,12 +2126,12 @@ void testBoundaryLayerLangmuir() {
    const auto SuppressedRiH =
        createHostMirrorCopy(KPPInstance->BulkRichardsonNumber);
 
-   constexpr ConstReal ZDepth   = 30.0_Real;
-   constexpr ConstReal ZCenter  = 25.0_Real;
-   const Real Enhancement  = Math::sqrt(3.0_Real);
-   const Real DisabledZeta = KPP::SurfaceLayerExtent * ZDepth * VonKar *
-                             TestB0 / (TestUStar * TestUStar * TestUStar);
-   const Real EnabledZeta  = DisabledZeta * Enhancement;
+   constexpr ConstReal ZDepth  = 30.0_Real;
+   constexpr ConstReal ZCenter = 25.0_Real;
+   const Real Enhancement      = Math::sqrt(3.0_Real);
+   const Real DisabledZeta     = KPP::SurfaceLayerExtent * ZDepth * VonKar *
+                                 TestB0 / (TestUStar * TestUStar * TestUStar);
+   const Real EnabledZeta      = DisabledZeta * Enhancement;
    const Real DisabledWTurb =
        VonKar * TestUStar * Math::sqrt(1.0_Real - 16.0_Real * DisabledZeta);
    const Real EnabledWTurb =
@@ -2205,7 +2209,8 @@ void testBoundaryLayerSmoothing() {
 
    constexpr ConstReal TestUStar = 0.02_Real;
    constexpr ConstReal TestN     = 1.0_Real;
-   constexpr ConstReal RiScaling = 1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
+   constexpr ConstReal RiScaling =
+       1.0_Real - 0.5_Real * KPP::SurfaceLayerExtent;
    const Real UnresolvedShearConstant =
        Math::sqrt(0.2_Real / (KPP::CMoS * KPP::SurfaceLayerExtent)) /
        (VonKar * VonKar);

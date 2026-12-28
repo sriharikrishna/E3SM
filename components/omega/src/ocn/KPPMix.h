@@ -393,8 +393,8 @@ class KPPOSBLDepthSearch {
          const Real RhoAvgSurf      = SumRho * InvSumThickness;
 
          // Buoyancy jump B_r - B(d), positive for stable stratification
-         const Real RhoK     = PotentialDensity(ICell, K);
-         Real DeltaRho       = RhoK - RhoAvgSurf;
+         const Real RhoK = PotentialDensity(ICell, K);
+         Real DeltaRho   = RhoK - RhoAvgSurf;
          // At K == KMin the surface layer is the top layer itself, so the
          // jump is 0, but RhoK - (RhoK h) / h is +-1 ulp
          if (TopBuoyancyJumpFix == 1 && K == KMin)
@@ -446,17 +446,17 @@ class KPPOSBLDepthSearch {
             const Real CS = KPP::CMoS;
             const Real WS3 =
                 -CS * SurfaceLayerExtent * ZDepth * VonKar * BuoyFluxEff;
-            WTurb = VonKar *
-                    Math::powSafeAtZero(Math::max(WS3, 0.0_Real),
-                                        1.0_Real / 3.0_Real);
+            WTurb = VonKar * Math::powSafeAtZero(Math::max(WS3, 0.0_Real),
+                                                 1.0_Real / 3.0_Real);
          }
 
          // Unresolved turbulent shear Vt^2 (m^2/s^2), Large et al. Eq.
          // (23). Cv ramps from 2.1 to 1.7 as stratification strengthens.
          const Real NInt =
              Math::sqrt(Math::max(0.0_Real, BruntVaisalaFreqSq(ICell, KInt)));
-         const Real Cv =
-             (NInt < 0.002_Real) ? Real(2.1_Real - 200.0_Real * NInt) : Real(1.7_Real);
+         const Real Cv  = (NInt < 0.002_Real)
+                              ? Real(2.1_Real - 200.0_Real * NInt)
+                              : Real(1.7_Real);
          const Real Vt2 = Math::max(
              KPP::MinUnresolvedShearSq,
              // CriticalRichardson is clamped positive once in KPPMix::init().
@@ -690,9 +690,8 @@ class KPPOSBLCommit {
       const Real OBLDepthValue = KPP::kppClampOSBLDepth(
           OSBLDepthSmooth(ICell), MinOBLDepth, MaxOBLDepth, false, 0.0_Real);
 
-      const I4 KFinal =
-          KPP::kppOSBLIndex(ZInterface, ICell, KMin, KMax, Ssh, OBLDepthValue,
-                            OSBLIndexTieTolerance);
+      const I4 KFinal = KPP::kppOSBLIndex(ZInterface, ICell, KMin, KMax, Ssh,
+                                          OBLDepthValue, OSBLIndexTieTolerance);
 
       OSBLDepth(ICell)      = OBLDepthValue;
       OSBLDepthIndex(ICell) = KFinal;

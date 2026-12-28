@@ -35,7 +35,7 @@ void Broadcast(R8 &Value, const int RankBcast);
 
 #ifdef USE_CODIPACK
 void Broadcast(Real &Value, const MachEnv *InEnv = MachEnv::getDefault(),
-              const int RankBcast = -1);
+               const int RankBcast = -1);
 void Broadcast(Real &Value, const int RankBcast);
 #endif
 
@@ -70,8 +70,8 @@ void Broadcast(std::vector<R8> &Value, const int RankBcast);
 
 #ifdef USE_CODIPACK
 void Broadcast(std::vector<Real> &Value,
-              const MachEnv *InEnv = MachEnv::getDefault(),
-              const int RankBcast  = -1);
+               const MachEnv *InEnv = MachEnv::getDefault(),
+               const int RankBcast  = -1);
 void Broadcast(std::vector<Real> &Value, const int RankBcast);
 #endif
 

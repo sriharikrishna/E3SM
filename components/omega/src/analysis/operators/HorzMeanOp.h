@@ -262,7 +262,8 @@ template <typename ArrayT> class HorzMeanOp : public AnalysisOperator {
              if (!(Active && Present))
                 return 0.0;
 
-             const R8 Weight = castTo<R8>(LocWeight(IHoriz)); // AD-PASSIVE: diagnostic
+             const R8 Weight =
+                 castTo<R8>(LocWeight(IHoriz)); // AD-PASSIVE: diagnostic
              return IsDen ? Weight : Weight * castTo<R8>(Value);
           });
 

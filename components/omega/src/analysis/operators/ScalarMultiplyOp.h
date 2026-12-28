@@ -133,11 +133,11 @@ template <typename ArrayT> class ScalarMultiplyOp : public AnalysisOperator {
           createOutputField(OutputNames[0],
                             InputDescr + " multiplied by " +
                                 std::to_string(passive(Scalar)), // Description
-                            Meta,                       // CF metadata
-                            InputValidMin,              // Min valid
-                            InputValidMax,              // Max valid
-                            NDims,                      // Rank
-                            DimNames                    // Dimension names
+                            Meta,                                // CF metadata
+                            InputValidMin,                       // Min valid
+                            InputValidMax,                       // Max valid
+                            NDims,                               // Rank
+                            DimNames // Dimension names
           );
 
       // Store array size for parallel iteration
@@ -181,9 +181,9 @@ template <typename ArrayT> class ScalarMultiplyOp : public AnalysisOperator {
       // This works for arrays of any rank
       // Keep the derivative only when the array itself is Real; otherwise
       // multiply by the plain value as before.
-      auto LocalScalar = castTo<std::conditional_t<std::is_same_v<ScalarT, Real>,
-                                                   Real, PassiveType_t<Real>>>(
-          Scalar);
+      auto LocalScalar =
+          castTo<std::conditional_t<std::is_same_v<ScalarT, Real>, Real,
+                                    PassiveType_t<Real>>>(Scalar);
       parallelFor(
           {ArraySize}, KOKKOS_LAMBDA(const int FlatIdx) {
              LocOutputData.data()[FlatIdx] =

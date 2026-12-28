@@ -397,10 +397,10 @@ void kppTurbScales(Real UStar, Real BuoyFlux, Real HOBL, Real SigmaLoc,
       // Free-convection edge case (u*=0, unstable forcing).
       const Real WM3 = -CMoM * SigmaLoc * HOBL * Kappa * BuoyFlux;
       const Real WS3 = -CMoS * SigmaLoc * HOBL * Kappa * BuoyFlux;
-      WMTurb = Kappa * Math::powSafeAtZero(Math::max(0.0_Real, WM3),
-                                                 1.0_Real / 3.0_Real);
-      WSTurb = Kappa * Math::powSafeAtZero(Math::max(0.0_Real, WS3),
-                                                 1.0_Real / 3.0_Real);
+      WMTurb         = Kappa * Math::powSafeAtZero(Math::max(0.0_Real, WM3),
+                                                   1.0_Real / 3.0_Real);
+      WSTurb         = Kappa * Math::powSafeAtZero(Math::max(0.0_Real, WS3),
+                                                   1.0_Real / 3.0_Real);
    }
 }
 

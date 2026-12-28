@@ -51,7 +51,7 @@ constexpr int NVertLayers = 1;
 
 // Baroclinic time step at the coarsest refinement level
 constexpr ConstReal BaseTimeStepSeconds = 0.2;
-constexpr int BtrSubcyclesPerStep  = 10;
+constexpr int BtrSubcyclesPerStep       = 10;
 
 // Custom tendency for normal velocity
 // du/dt = -coeff * u
@@ -345,7 +345,7 @@ int testTimeStepper(const std::string &Name, TimeStepperType Type,
 
    TimeStepperStartType StartType = TimeStepperStartType::StartUp;
    TimeStepperStopType StopType   = TimeStepperStopType::AtTime;
-   const PassiveReal TimeEnd             = 1;
+   const PassiveReal TimeEnd      = 1;
    TimeInstant TimeEndTI(0, 0, 0, 0, 0, 1);
 
    TimeInterval TimeStepTI(BaseTimeStepSeconds, TimeUnits::Seconds);

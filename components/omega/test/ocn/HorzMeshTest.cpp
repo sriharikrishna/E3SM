@@ -184,12 +184,14 @@ int main(int argc, char *argv[]) {
       // Tests that the Cartesian coordinates for cell centers have been read in
       // corectly
       R8 SphereRadius =
-          distance(passive(Mesh->XCellH(0)), passive(Mesh->YCellH(0)), passive(Mesh->ZCellH(0)));
+          distance(passive(Mesh->XCellH(0)), passive(Mesh->YCellH(0)),
+                   passive(Mesh->ZCellH(0)));
       R8 Dist;
       I4 Count = 0;
       for (int Cell = 0; Cell < LocCells; Cell++) {
-         Dist = distance(passive(Mesh->XCellH(Cell)), passive(Mesh->YCellH(Cell)),
-                         passive(Mesh->ZCellH(Cell)));
+         Dist =
+             distance(passive(Mesh->XCellH(Cell)), passive(Mesh->YCellH(Cell)),
+                      passive(Mesh->ZCellH(Cell)));
          if (Math::abs(SphereRadius - Dist) > Tol)
             Count++;
       }
@@ -225,9 +227,11 @@ int main(int argc, char *argv[]) {
       Count = 0;
       for (int Cell = 0; Cell < LocCells; Cell++) {
 
-         Lon = computeLon(passive(Mesh->XCellH(Cell)), passive(Mesh->YCellH(Cell)),
+         Lon = computeLon(passive(Mesh->XCellH(Cell)),
+                          passive(Mesh->YCellH(Cell)),
                           passive(Mesh->ZCellH(Cell)));
-         Lat = computeLat(passive(Mesh->XCellH(Cell)), passive(Mesh->YCellH(Cell)),
+         Lat = computeLat(passive(Mesh->XCellH(Cell)),
+                          passive(Mesh->YCellH(Cell)),
                           passive(Mesh->ZCellH(Cell)));
 
          if (Math::abs(Lon - passive(Mesh->LonCellH(Cell))) > Tol)
@@ -257,11 +261,13 @@ int main(int argc, char *argv[]) {
       // Tests that the Cartesian coordinates for edge centers have been read in
       // correctly
       SphereRadius =
-          distance(passive(Mesh->XEdgeH(0)), passive(Mesh->YEdgeH(0)), passive(Mesh->ZEdgeH(0)));
+          distance(passive(Mesh->XEdgeH(0)), passive(Mesh->YEdgeH(0)),
+                   passive(Mesh->ZEdgeH(0)));
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
-         Dist = distance(passive(Mesh->XEdgeH(Edge)), passive(Mesh->YEdgeH(Edge)),
-                         passive(Mesh->ZEdgeH(Edge)));
+         Dist =
+             distance(passive(Mesh->XEdgeH(Edge)), passive(Mesh->YEdgeH(Edge)),
+                      passive(Mesh->ZEdgeH(Edge)));
          if (Math::abs(SphereRadius - Dist) > Tol)
             Count++;
       }
@@ -277,9 +283,11 @@ int main(int argc, char *argv[]) {
       Count = 0;
       for (int Edge = 0; Edge < LocEdges; Edge++) {
 
-         Lon = computeLon(passive(Mesh->XEdgeH(Edge)), passive(Mesh->YEdgeH(Edge)),
+         Lon = computeLon(passive(Mesh->XEdgeH(Edge)),
+                          passive(Mesh->YEdgeH(Edge)),
                           passive(Mesh->ZEdgeH(Edge)));
-         Lat = computeLat(passive(Mesh->XEdgeH(Edge)), passive(Mesh->YEdgeH(Edge)),
+         Lat = computeLat(passive(Mesh->XEdgeH(Edge)),
+                          passive(Mesh->YEdgeH(Edge)),
                           passive(Mesh->ZEdgeH(Edge)));
 
          if (Math::abs(Lon - passive(Mesh->LonEdgeH(Edge))) > Tol)
@@ -312,10 +320,12 @@ int main(int argc, char *argv[]) {
       // Tests that the Cartesian coordinates for vertices have been read in
       // correctly
       SphereRadius =
-          distance(passive(Mesh->XVertexH(0)), passive(Mesh->YVertexH(0)), passive(Mesh->ZVertexH(0)));
+          distance(passive(Mesh->XVertexH(0)), passive(Mesh->YVertexH(0)),
+                   passive(Mesh->ZVertexH(0)));
       Count = 0;
       for (int Vertex = 0; Vertex < LocVertices; Vertex++) {
-         Dist = distance(passive(Mesh->XVertexH(Vertex)), passive(Mesh->YVertexH(Vertex)),
+         Dist = distance(passive(Mesh->XVertexH(Vertex)),
+                         passive(Mesh->YVertexH(Vertex)),
                          passive(Mesh->ZVertexH(Vertex)));
          if (Math::abs(SphereRadius - Dist) > Tol)
             Count++;
@@ -332,9 +342,11 @@ int main(int argc, char *argv[]) {
       Count = 0;
       for (int Vertex = 0; Vertex < LocVertices; Vertex++) {
 
-         Lon = computeLon(passive(Mesh->XVertexH(Vertex)), passive(Mesh->YVertexH(Vertex)),
+         Lon = computeLon(passive(Mesh->XVertexH(Vertex)),
+                          passive(Mesh->YVertexH(Vertex)),
                           passive(Mesh->ZVertexH(Vertex)));
-         Lat = computeLat(passive(Mesh->XVertexH(Vertex)), passive(Mesh->YVertexH(Vertex)),
+         Lat = computeLat(passive(Mesh->XVertexH(Vertex)),
+                          passive(Mesh->YVertexH(Vertex)),
                           passive(Mesh->ZVertexH(Vertex)));
 
          if (Math::abs(Lon - passive(Mesh->LonVertexH(Vertex))) > Tol)
@@ -412,13 +424,13 @@ int main(int argc, char *argv[]) {
 
          if ((Cell1 < DefDecomp->NCellsAll) && (Cell2 < DefDecomp->NCellsAll)) {
 
-            R8 Dc =
-                sphereDistance(passive(Mesh->LonCellH(Cell1)), passive(Mesh->LatCellH(Cell1)),
-                               passive(Mesh->LonCellH(Cell2)), passive(Mesh->LatCellH(Cell2)));
+            R8 Dc = sphereDistance(
+                passive(Mesh->LonCellH(Cell1)), passive(Mesh->LatCellH(Cell1)),
+                passive(Mesh->LonCellH(Cell2)), passive(Mesh->LatCellH(Cell2)));
             Dc = SphereRadius * Dc;
 
-            if (Math::abs((Dc - passive(Mesh->DcEdgeH(Edge))) / passive(Mesh->DcEdgeH(Edge))) >
-                Tol) {
+            if (Math::abs((Dc - passive(Mesh->DcEdgeH(Edge))) /
+                          passive(Mesh->DcEdgeH(Edge))) > Tol) {
                Count++;
             }
          }
@@ -439,14 +451,15 @@ int main(int argc, char *argv[]) {
          if ((Vertex1 < DefDecomp->NVerticesAll) &&
              (Vertex2 < DefDecomp->NVerticesAll)) {
 
-            R8 Dv = sphereDistance(
-                passive(Mesh->LonVertexH(Vertex1)), passive(Mesh->LatVertexH(Vertex1)),
-                passive(Mesh->LonVertexH(Vertex2)), passive(Mesh->LatVertexH(Vertex2)));
+            R8 Dv = sphereDistance(passive(Mesh->LonVertexH(Vertex1)),
+                                   passive(Mesh->LatVertexH(Vertex1)),
+                                   passive(Mesh->LonVertexH(Vertex2)),
+                                   passive(Mesh->LatVertexH(Vertex2)));
 
             Dv = SphereRadius * Dv;
 
-            if (Math::abs((Dv - passive(Mesh->DvEdgeH(Edge))) / passive(Mesh->DvEdgeH(Edge))) >
-                Tol) {
+            if (Math::abs((Dv - passive(Mesh->DvEdgeH(Edge))) /
+                          passive(Mesh->DvEdgeH(Edge))) > Tol) {
                Count++;
             }
          }
@@ -551,7 +564,8 @@ int main(int argc, char *argv[]) {
                break;
             }
          }
-         if (Math::abs(passive(Mesh->EdgeSignOnCellH(Cell0, IEdge0)) + 1.0) > Tol) {
+         if (Math::abs(passive(Mesh->EdgeSignOnCellH(Cell0, IEdge0)) + 1.0) >
+             Tol) {
             Count++;
          }
 
@@ -564,7 +578,8 @@ int main(int argc, char *argv[]) {
                   break;
                }
             }
-            if (Math::abs(passive(Mesh->EdgeSignOnCellH(Cell1, IEdge1)) - 1.0) > Tol) {
+            if (Math::abs(passive(Mesh->EdgeSignOnCellH(Cell1, IEdge1)) - 1.0) >
+                Tol) {
                Count++;
             }
          }
@@ -586,7 +601,8 @@ int main(int argc, char *argv[]) {
                break;
             }
          }
-         if (Math::abs(passive(Mesh->EdgeSignOnVertexH(Vertex0, IEdge0)) + 1.0) > Tol) {
+         if (Math::abs(passive(Mesh->EdgeSignOnVertexH(Vertex0, IEdge0)) +
+                       1.0) > Tol) {
             Count++;
          }
 
@@ -598,7 +614,8 @@ int main(int argc, char *argv[]) {
                break;
             }
          }
-         if (Math::abs(passive(Mesh->EdgeSignOnVertexH(Vertex1, IEdge1)) - 1.0) > Tol) {
+         if (Math::abs(passive(Mesh->EdgeSignOnVertexH(Vertex1, IEdge1)) -
+                       1.0) > Tol) {
             Count++;
          }
       }
@@ -646,9 +663,9 @@ int main(int argc, char *argv[]) {
          const int Cell0 = passive(Mesh->CellsOnEdgeH(Edge, 0));
          const int Cell1 = passive(Mesh->CellsOnEdgeH(Edge, 1));
          const Real CellWidth =
-             2.0_Real *
-             std::sqrt((passive(Mesh->AreaCellH(Cell0)) + passive(Mesh->AreaCellH(Cell1))) /
-                       (2.0_Real * Pi));
+             2.0_Real * std::sqrt((passive(Mesh->AreaCellH(Cell0)) +
+                                   passive(Mesh->AreaCellH(Cell1))) /
+                                  (2.0_Real * Pi));
          const Real RefDel2 = CellWidth / RefMedian;
          const Real RefDel4 = RefDel2 * RefDel2 * RefDel2;
 

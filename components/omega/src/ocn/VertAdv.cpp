@@ -894,8 +894,8 @@ void VertAdv::computeFCTVAdvTend(
    OMEGA_SCOPE(LocNVertLayers, NVertLayers);
    OMEGA_SCOPE(LocEps, Eps);
 #ifdef USE_CODIPACK
-   const int LocFCTMode          = FCTDerivOpt.Mode;
-   const PassiveReal LocFCTTol   = FCTDerivOpt.Tol;
+   const int LocFCTMode        = FCTDerivOpt.Mode;
+   const PassiveReal LocFCTTol = FCTDerivOpt.Tol;
 #endif
 
    parallelForOuter(
@@ -950,10 +950,10 @@ void VertAdv::computeFCTVAdvTend(
                         Tracers(L, ICell, K == KMin ? K + 1 : K - 1);
                     const Real C1 = Tracers(L, ICell, K);
                     const Real C2 = Inner ? Tracers(L, ICell, K + 1) : C1;
-                    TracerMax =
-                        FCTDeriv::bound(TracerMax, C0, C1, C2, Inner, LocFCTTol);
-                    TracerMin =
-                        FCTDeriv::bound(TracerMin, C0, C1, C2, Inner, LocFCTTol);
+                    TracerMax = FCTDeriv::bound(TracerMax, C0, C1, C2, Inner,
+                                                LocFCTTol);
+                    TracerMin = FCTDeriv::bound(TracerMin, C0, C1, C2, Inner,
+                                                LocFCTTol);
                  }
 #endif
 

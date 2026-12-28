@@ -284,9 +284,9 @@ template <typename ArrayT> class ExtractRegionOp : public AnalysisOperator {
              {NHorizOwned}, KOKKOS_LAMBDA(int iHoriz) {
                 const Real MaskVal = static_cast<Real>(LocMask(iHoriz));
                 if (MaskVal != 0) {
-                   LocOutput(iHoriz) = castTo<ScalarT>(
-                       static_cast<Real>(InputData(iHoriz)) *
-                       static_cast<Real>(MaskVal));
+                   LocOutput(iHoriz) =
+                       castTo<ScalarT>(static_cast<Real>(InputData(iHoriz)) *
+                                       static_cast<Real>(MaskVal));
                 }
              });
 

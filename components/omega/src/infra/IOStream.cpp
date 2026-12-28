@@ -37,7 +37,8 @@
 #include <variant>
 
 static bool ends_with(std::string_view str, std::string_view suffix) {
-   return str.size() >= suffix.size() && str.compare(str.size()-suffix.size(), suffix.size(), suffix) == 0;
+   return str.size() >= suffix.size() &&
+          str.compare(str.size() - suffix.size(), suffix.size(), suffix) == 0;
 }
 
 namespace OMEGA {
@@ -1102,7 +1103,8 @@ field_handler_return<VectorType> handle_single_type(
                      FieldName);
 
    r.Err = callBefore(r.Data.data());
-   if(r.Err.isFail()) return r;
+   if (r.Err.isFail())
+      return r;
 
    switch (NDims) {
    case 1:
@@ -1132,7 +1134,8 @@ inline typename std::remove_reference<A>::type getval(B v) {
 }
 
 #ifdef USE_CODIPACK
-template <class A> inline typename std::remove_reference<A>::type getval(Real v) {
+template <class A>
+inline typename std::remove_reference<A>::type getval(Real v) {
    return v.getValue();
 }
 #endif
@@ -1190,23 +1193,26 @@ void IOStream::writeFieldData(
    void *DataPtr;
    void *FillValPtr;
 
-   auto copy_view_to_arr = [&FieldName](auto &d, const auto v, int ind, auto &&...R) {
+   auto copy_view_to_arr = [&FieldName](auto &d, const auto v, int ind,
+                                        auto &&...R) {
 #ifdef OMEGA_AD_FORWARD
-      if constexpr(std::is_same_v<std::remove_reference_t<decltype(v(R...))>, Real>) {
-	 if(FieldName == "NormalVelocity") {
-	    Real &x = v(R...);
-	    auto prec = std::cerr.precision();
-	    std::cerr << "NormalVel: " << std::setprecision(17) << x.getValue() << " " << x.getGradient() << std::setprecision(prec) << std::endl;
-	 }
-	 if(ends_with(FieldName, "_dx")) {
-	    Real &x = v(R...);
-	    d[ind] = v(R...).getGradient();
-	 }
-	 else d[ind] = getval<decltype(d[ind])>(v(R...));
-      }
-      else
+      if constexpr (std::is_same_v<std::remove_reference_t<decltype(v(R...))>,
+                                   Real>) {
+         if (FieldName == "NormalVelocity") {
+            Real &x   = v(R...);
+            auto prec = std::cerr.precision();
+            std::cerr << "NormalVel: " << std::setprecision(17) << x.getValue()
+                      << " " << x.getGradient() << std::setprecision(prec)
+                      << std::endl;
+         }
+         if (ends_with(FieldName, "_dx")) {
+            Real &x = v(R...);
+            d[ind]  = v(R...).getGradient();
+         } else
+            d[ind] = getval<decltype(d[ind])>(v(R...));
+      } else
 #endif
-      d[ind] = getval<decltype(d[ind])>(v(R...));
+         d[ind] = getval<decltype(d[ind])>(v(R...));
    };
 
    switch (MyType) {
@@ -1369,8 +1375,8 @@ Error IOStream::readFieldData(
             Err = IO::readArray(DataPtr, LocSize, OldFieldName, FileID,
                                 DecompID, FieldID);
          } else {
-            Err = IO::readNDVar(DataPtr, MyIOType, OldFieldName, FileID,
-                                FieldID);
+            Err =
+                IO::readNDVar(DataPtr, MyIOType, OldFieldName, FileID, FieldID);
          }
          if (Err.isFail()) {
             // If the field is optional, a missing variable is not an error.

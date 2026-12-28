@@ -40,8 +40,8 @@
 #include <cmath>
 #include <limits>
 #include <string>
-#include <vector>
 #include <type_traits>
+#include <vector>
 
 using namespace OMEGA;
 

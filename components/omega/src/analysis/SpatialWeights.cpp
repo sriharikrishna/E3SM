@@ -184,9 +184,10 @@ void SpatialWeights::computeLayerMass() {
    if (Space == IndexSpace::Cell) {
       parallelFor(
           {NEntities, NVertLayers}, KOKKOS_LAMBDA(int ICell, int K) {
-             LocLayer(ICell, K) = (LocMask(ICell, K) > 0)
-                                      ? Real(LocArea(ICell) * ThickCell(ICell, K))
-                                      : 0._Real;
+             LocLayer(ICell, K) =
+                 (LocMask(ICell, K) > 0)
+                     ? Real(LocArea(ICell) * ThickCell(ICell, K))
+                     : 0._Real;
           });
    } else if (Space == IndexSpace::Edge) {
       OMEGA_SCOPE(LocCellsOnEdge, Mesh->CellsOnEdge);

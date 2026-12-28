@@ -274,7 +274,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
              {NHorizOwned}, KOKKOS_LAMBDA(int IHoriz) {
                 Output(IHoriz) =
                     castTo<ScalarT>(static_cast<Real>(Data1(IHoriz)) *
-                                         static_cast<Real>(Data2(IHoriz)));
+                                    static_cast<Real>(Data2(IHoriz)));
              });
 
       } else if constexpr (InputRank == 2) {

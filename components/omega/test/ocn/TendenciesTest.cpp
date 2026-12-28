@@ -1199,7 +1199,7 @@ int testRiverRunoffVerticalSpreading() {
    // round-off in proportion to the baseline, on top of these tolerances
    constexpr ConstReal RelTol = 1.0e-10_Real;
    constexpr ConstReal AbsTol = 1.0e-15_Real;
-   const Real RoundOff   = 16.0_Real * std::numeric_limits<Real>::epsilon();
+   const Real RoundOff = 16.0_Real * std::numeric_limits<Real>::epsilon();
 
    // Enthalpy of runoff at the top-layer temperature (well above the
    // freshwater freezing limit)

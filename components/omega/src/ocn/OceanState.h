@@ -188,7 +188,8 @@ class OceanState {
    I4 getNormalVelocity_dx(Array2DReal &NormVel_dx, const I4 TimeLevel) const;
 
    /// Get normal velocity host array at given time level
-   I4 getNormalVelocity_dx_H(HostArray2DReal &NormVel_dx_H, const I4 TimeLevel) const;
+   I4 getNormalVelocity_dx_H(HostArray2DReal &NormVel_dx_H,
+                             const I4 TimeLevel) const;
 #endif
 
    /// Exchange halo

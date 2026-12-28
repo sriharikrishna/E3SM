@@ -272,8 +272,8 @@ void OceanState::clear() {
 // Define IO fields and metadata
 void OceanState::defineFields() {
 
-   PseudoThicknessFldName           = "PseudoThickness";
-   NormalVelocityFldName            = "NormalVelocity";
+   PseudoThicknessFldName = "PseudoThickness";
+   NormalVelocityFldName  = "NormalVelocity";
 #ifdef USE_CODIPACK
    NormalVelocity_dx_FldName = "NormalVelocity_dx";
 #endif
@@ -308,17 +308,17 @@ void OceanState::defineFields() {
                      DimNames // dimension names
        );
 #ifdef USE_CODIPACK
-   auto NormalVelocity_dx_Field =
-       Field::create(NormalVelocity_dx_FldName,               // field name
-                     "derivative Velocity component normal to edge", // long Name
-								     // fix the next two
-                     "m s-1", // units (d/dp of velocity, p dimensionless)
-                     "sea_water_velocity",                // CF standard Name
-                     -9.99E+10,                           // min valid value
-                     9.99E+10,                            // max valid value
-                     NDims,     // number of dimensions
-                     DimNames   // dimension names
-       );
+   auto NormalVelocity_dx_Field = Field::create(
+       NormalVelocity_dx_FldName,                      // field name
+       "derivative Velocity component normal to edge", // long Name
+                                                       // fix the next two
+       "m s-1",              // units (d/dp of velocity, p dimensionless)
+       "sea_water_velocity", // CF standard Name
+       -9.99E+10,            // min valid value
+       9.99E+10,             // max valid value
+       NDims,                // number of dimensions
+       DimNames              // dimension names
+   );
 #endif
 
    DimNames[0] = "NCells";
@@ -378,7 +378,7 @@ void OceanState::defineFields() {
       auto RestartGroup = FieldGroup::create("Restart");
 
    StateGroup->addField(NormalVelocityFldName);
-   //StateGroup->addField(NormalVelocity_dx_FldName);
+   // StateGroup->addField(NormalVelocity_dx_FldName);
    StateGroup->addField(PseudoThicknessFldName);
 
    FieldGroup::addFieldToGroup(NormalVelocityFldName, "Restart");
@@ -519,7 +519,7 @@ OceanState::getBarotropicPressureAnomalyH(const I4 TimeLevel) const {
 //------------------------------------------------------------------------------
 // Get normal velocity derivative host array
 I4 OceanState::getNormalVelocity_dx_H(HostArray2DReal &NormVel_dx_H,
-                                  const I4 TimeLevel) const {
+                                      const I4 TimeLevel) const {
    I4 Err       = 0;
    I4 TimeIndex = getTimeIndex(TimeLevel);
    NormVel_dx_H = NormalVelocityH[TimeIndex];
@@ -530,11 +530,11 @@ I4 OceanState::getNormalVelocity_dx_H(HostArray2DReal &NormVel_dx_H,
 //
 // Get normal velocity derivative device array
 I4 OceanState::getNormalVelocity_dx(Array2DReal &NormVel_dx,
-                                 const I4 TimeLevel) const {
+                                    const I4 TimeLevel) const {
 
    I4 Err       = 0;
    I4 TimeIndex = getTimeIndex(TimeLevel);
-   NormVel_dx = NormalVelocity[TimeIndex];
+   NormVel_dx   = NormalVelocity[TimeIndex];
 
    return Err;
 }

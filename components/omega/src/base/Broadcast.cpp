@@ -98,11 +98,11 @@ void Broadcast(Real &Value, const MachEnv *InEnv, const int RankBcast) {
    int RetVal, Root;
 
    if (InEnv->isMember()) {
-      Root   = (RankBcast < 0) ? InEnv->getMasterTask() : RankBcast;
+      Root = (RankBcast < 0) ? InEnv->getMasterTask() : RankBcast;
       // AMPI with the active MPI type so the tangent is broadcast too
       // (MPI_DOUBLE would send only the value).
-      RetVal = AMPI_Bcast(&Value, 1, mpiTypes->MPI_TYPE, Root,
-                          InEnv->getComm());
+      RetVal =
+          AMPI_Bcast(&Value, 1, mpiTypes->MPI_TYPE, Root, InEnv->getComm());
       if (RetVal != MPI_SUCCESS)
          ABORT_ERROR("Broadcast Real: Error in MPI Broadcast");
    }
@@ -249,17 +249,17 @@ void Broadcast(std::vector<R8> &Value, const int RankBcast) {
    Broadcast(Value, MachEnv::getDefault(), RankBcast);
 }
 
-
 #ifdef USE_CODIPACK
 //------------------------------------------------------------------------------
 // Broadcast CoDiPack array
-void Broadcast(std::vector<Real> &Value, const MachEnv *InEnv, const int RankBcast) {
+void Broadcast(std::vector<Real> &Value, const MachEnv *InEnv,
+               const int RankBcast) {
    int RetVal, Root;
 
    if (InEnv->isMember()) {
       Root   = (RankBcast < 0) ? InEnv->getMasterTask() : RankBcast;
-      RetVal = AMPI_Bcast((Real *)Value.data(), Value.size(), mpiTypes->MPI_TYPE, Root,
-                         InEnv->getComm());
+      RetVal = AMPI_Bcast((Real *)Value.data(), Value.size(),
+                          mpiTypes->MPI_TYPE, Root, InEnv->getComm());
       if (RetVal != MPI_SUCCESS)
          ABORT_ERROR("Broadcast Real vector: Error in MPI Broadcast");
    }

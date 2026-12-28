@@ -557,12 +557,12 @@ Error Field::getMetadata(
 
    if (hasMetadata(MetaName)) {
       if (FieldMeta[MetaName].type() == typeid(R4))
-	 Value = std::any_cast<R4>(FieldMeta[MetaName]);
+         Value = std::any_cast<R4>(FieldMeta[MetaName]);
       else if (FieldMeta[MetaName].type() == typeid(R8))
-	 Value = std::any_cast<R8>(FieldMeta[MetaName]);
+         Value = std::any_cast<R8>(FieldMeta[MetaName]);
 #ifdef USE_CODIPACK
       else if (FieldMeta[MetaName].type() == typeid(Real))
-	 Value = std::any_cast<Real>(FieldMeta[MetaName]).getValue();
+         Value = std::any_cast<Real>(FieldMeta[MetaName]).getValue();
 #endif
    } else {
       RETURN_ERROR(Err, ErrorCode::Fail,
@@ -584,10 +584,10 @@ Error Field::getMetadata(
    Error Err; // returned error code, default success
 
    if (hasMetadata(MetaName)) {
-       if (FieldMeta[MetaName].type() == typeid(R8))
-          Value = std::any_cast<R8>(FieldMeta[MetaName]);
+      if (FieldMeta[MetaName].type() == typeid(R8))
+         Value = std::any_cast<R8>(FieldMeta[MetaName]);
 #ifdef USE_CODIPACK
-       else if (FieldMeta[MetaName].type() == typeid(Real))
+      else if (FieldMeta[MetaName].type() == typeid(Real))
          Value = std::any_cast<Real>(FieldMeta[MetaName]).getValue();
 #endif
    } else {

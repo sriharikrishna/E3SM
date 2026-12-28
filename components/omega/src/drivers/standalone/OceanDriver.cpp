@@ -29,19 +29,18 @@ int main(int argc, char **argv) {
    // primal against a non-AD build that has no trap).
    if (std::getenv("OMEGA_NO_FPE_TRAP") == nullptr &&
        -1 == feenableexcept(FE_DIVBYZERO | FE_INVALID | FE_OVERFLOW)) {
-	   std::cerr << "error when trying to trap floating-point exceptions"
-		   << std::endl;
+      std::cerr << "error when trying to trap floating-point exceptions"
+                << std::endl;
    }
 #else
    std::cerr << "no support for trapping floating-point exceptions"
-	   << std::endl;
+             << std::endl;
 #endif
 #endif // USE_CODIPACK
 
-
    AMPI_Init(&argc, &argv); // initialize MPI
    mpiTypes = new MpiTypes;
-   Kokkos::initialize();   // initialize Kokkos
+   Kokkos::initialize(); // initialize Kokkos
    Pacer::initialize(MPI_COMM_WORLD);
    Pacer::setPrefix("Omega:");
 

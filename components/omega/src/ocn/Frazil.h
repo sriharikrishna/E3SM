@@ -197,7 +197,8 @@ class FrazilMelt {
       const double SA_d = static_cast<double>(passive(AbsSalinity));
       const double CT_d = static_cast<double>(passive(ConservTemp));
       // Preserve the original Real-precision conversion to GSW's dbar input.
-      const double PPa_d    = static_cast<double>(passive(Pressure * Pa2Db)) * 1.0e4;
+      const double PPa_d =
+          static_cast<double>(passive(Pressure * Pa2Db)) * 1.0e4;
       const double WIhIn_d  = static_cast<double>(passive(NewLayerIceFraction));
       const double Pt0Ice_d = Teos10Eos::calcPtFromPotEnthalpyIcePoly(
           static_cast<double>(passive(PotEnthalpyIce)));
@@ -297,8 +298,8 @@ class FrazilFormation {
       Teos10Eos::calcFrazilPropertiesPotentialPoly(
           static_cast<double>(passive(AbsSalinity)),
           static_cast<double>(passive(Cp0Sw * ConservTemp)),
-          static_cast<double>(passive(Pressure * Pa2Db)) * 1.0e4, SANew_d, CTNew_d,
-          WIh_d);
+          static_cast<double>(passive(Pressure * Pa2Db)) * 1.0e4, SANew_d,
+          CTNew_d, WIh_d);
 
       // GSW flags out-of-domain input (w_Ih > 0.9) by setting all three outputs
       // to GSW_INVALID_VALUE; the LayerMassFracMax clamp below would otherwise

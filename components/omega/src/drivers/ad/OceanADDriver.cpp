@@ -17,7 +17,8 @@
 //  - Both: central finite differences of J along d for several step sizes,
 //    and a Taylor test (remainder |J(x0 + e d) - J0 - e g| and its observed
 //    order) with a switch log: how many discrete switches (convective
-//    trigger, KPP boundary-layer index, upwind direction) each perturbed run flipped relative to the base run.
+//    trigger, KPP boundary-layer index, upwind direction) each perturbed run
+//    flipped relative to the base run.
 // The directional derivatives of the two builds can be compared directly
 // (same d, same decomposition).
 //
@@ -57,11 +58,11 @@
 //===----------------------------------------------------------------------===//
 
 #include "Config.h"
-#include "Eos.h"
-#include "KPPMix.h"
 #include "DataTypes.h"
 #include "Decomp.h"
+#include "Eos.h"
 #include "HorzMesh.h"
+#include "KPPMix.h"
 #include "Logging.h"
 #include "OceanDriver.h"
 #include "OceanState.h"
@@ -82,8 +83,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
-#include <random>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -162,7 +163,9 @@ struct LayerRange {
       return IHoriz < static_cast<I4>(MinLayer.extent(0)) &&
              K >= MinLayer(IHoriz) && K <= MaxLayer(IHoriz);
    }
-   bool owned(I4 IHoriz, I4 K) const { return IHoriz < NOwned && active(IHoriz, K); }
+   bool owned(I4 IHoriz, I4 K) const {
+      return IHoriz < NOwned && active(IHoriz, K);
+   }
 };
 
 LayerRange cellLayers() {
@@ -188,8 +191,8 @@ struct ArrayRef {
    I4 VarID    = 0;     // distinguishes the variables in directions/weights
 
    std::function<size_t()> size;
-   std::function<HostVec()> get;               // values
-   std::function<void(const HostVec &)> set;   // passive values
+   std::function<HostVec()> get;             // values
+   std::function<void(const HostVec &)> set; // passive values
 #ifdef OMEGA_AD_FORWARD
    std::function<void(const HostVec &, const HostVec &)> setSeeded;
 #else
@@ -282,18 +285,18 @@ StateRefs stateRefs() {
       S.All.push_back(makeRef("Tracers" + Lv, false, 2,
                               [L]() { return Tracers::getAll(L); }));
       if (State->isModeSplit()) {
-         S.All.push_back(makeRef("NormalBaroclinicVelocity" + Lv, true, 3,
-                                 [State, L]() {
-                                    return State->getNormalBaroclinicVelocity(L);
-                                 }));
-         S.All.push_back(makeRef("NormalBarotropicVelocity" + Lv, true, 4,
-                                 [State, L]() {
-                                    return State->getNormalBarotropicVelocity(L);
-                                 }));
-         S.All.push_back(makeRef("BarotropicPressureAnomaly" + Lv, false, 5,
-                                 [State, L]() {
-                                    return State->getBarotropicPressureAnomaly(L);
-                                 }));
+         S.All.push_back(
+             makeRef("NormalBaroclinicVelocity" + Lv, true, 3, [State, L]() {
+                return State->getNormalBaroclinicVelocity(L);
+             }));
+         S.All.push_back(
+             makeRef("NormalBarotropicVelocity" + Lv, true, 4, [State, L]() {
+                return State->getNormalBarotropicVelocity(L);
+             }));
+         S.All.push_back(
+             makeRef("BarotropicPressureAnomaly" + Lv, false, 5, [State, L]() {
+                return State->getBarotropicPressureAnomaly(L);
+             }));
       }
    }
    // KPP MatchBoth joins its profile to the interior mixing of the previous
@@ -337,7 +340,6 @@ size_t countDiffs(const HostVec &A, const HostVec &B, PassiveReal &MaxAbs) {
    }
    return N;
 }
-
 
 //------------------------------------------------------------------------------
 // Switch log: the discrete states that make J non-smooth, captured after
@@ -390,19 +392,19 @@ void fctSwitchHook(I4 L, const TracerHorzAdvOnCell &Adv,
                    const Array2DReal &ThickFlux) {
    if (!ActiveLog || (FCTLogTracer >= 0 && L != FCTLogTracer))
       return;
-   auto *Mesh = HorzMesh::getDefault();
-   auto Tr    = createHostMirrorCopy(Adv.fctTracerCur());
-   auto Hi    = createHostMirrorCopy(Adv.fctHighOrderFlx());
-   auto Fin   = createHostMirrorCopy(Adv.fctFlxIn());
-   auto Fout  = createHostMirrorCopy(Adv.fctFlxOut());
-   auto F     = createHostMirrorCopy(ThickFlux);
+   auto *Mesh          = HorzMesh::getDefault();
+   auto Tr             = createHostMirrorCopy(Adv.fctTracerCur());
+   auto Hi             = createHostMirrorCopy(Adv.fctHighOrderFlx());
+   auto Fin            = createHostMirrorCopy(Adv.fctFlxIn());
+   auto Fout           = createHostMirrorCopy(Adv.fctFlxOut());
+   auto F              = createHostMirrorCopy(ThickFlux);
    const LayerRange CL = cellLayers(), EL = edgeLayers();
    const I4 NCAll = Mesh->NCellsAll, NCOwn = Mesh->NCellsOwned;
    const I4 NEAll = Mesh->NEdgesAll, NEOwn = Mesh->NEdgesOwned;
-   const auto &COE = Mesh->CellsOnEdgeH;
-   const auto &COC = Mesh->CellsOnCellH;
-   const auto &NEC = Mesh->NEdgesOnCellH;
-   auto valid      = [NCAll](I4 C) { return C >= 0 && C < NCAll; };
+   const auto &COE   = Mesh->CellsOnEdgeH;
+   const auto &COC   = Mesh->CellsOnCellH;
+   const auto &NEC   = Mesh->NEdgesOnCellH;
+   auto valid        = [NCAll](I4 C) { return C >= 0 && C < NCAll; };
    PassiveReal TrMax = 0, HiMax = 0;
    for (I4 C = 0; C < NCOwn; ++C)
       for (I4 K = CL.MinLayer(C); K <= CL.MaxLayer(C); ++K)
@@ -431,10 +433,10 @@ void fctSwitchHook(I4 L, const TracerHorzAdvOnCell &Adv,
          if (!Bnd && std::abs(Fl) > FluxTau) {
             // Fl > 0: min(FlxOut(C1), FlxIn(C2)); Fl < 0: min(FlxIn(C1),
             // FlxOut(C2)) (FCTRescaleHighOrderFlux)
-            const PassiveReal A = Fl > 0 ? Fout(C1, K).getValue()
-                                         : Fin(C1, K).getValue();
-            const PassiveReal B = Fl > 0 ? Fin(C2, K).getValue()
-                                         : Fout(C2, K).getValue();
+            const PassiveReal A =
+                Fl > 0 ? Fout(C1, K).getValue() : Fin(C1, K).getValue();
+            const PassiveReal B =
+                Fl > 0 ? Fin(C2, K).getValue() : Fout(C2, K).getValue();
             const int Sl = swSel(A, B);
             if (Sl != 2 && swReg(A) == 1)
                mark(Fl < 0 ? RMax : RMin, C1, K);
@@ -487,17 +489,16 @@ void fctSwitchHook(I4 L, const TracerHorzAdvOnCell &Adv,
 
 void captureSwitches(Switches &Sw) {
    const LayerRange CL = cellLayers(), EL = edgeLayers();
-   auto *VM            = VertMix::getInstance();
-   const auto &Conv    = VM->ComputeVertMixConv;
-   auto *Tend = Tendencies::getDefault();
+   auto *VM         = VertMix::getInstance();
+   const auto &Conv = VM->ComputeVertMixConv;
+   auto *Tend       = Tendencies::getDefault();
    // Convective mixing acts only if vertical mixing is applied
    if (Conv.Enabled &&
        (Tend->VelVertMixTendencyEnable || Tend->TracerVertMixTendencyEnable)) {
       auto N2 = createHostMirrorCopy(Eos::getInstance()->BruntVaisalaFreqSq);
       const PassiveReal Trig = passive(Conv.ConvTriggerBVF);
       for (I4 I = 0; I < CL.NOwned; ++I)
-         for (I4 K = CL.MinLayer(I); K <= CL.MaxLayer(I); ++K)
-         {
+         for (I4 K = CL.MinLayer(I); K <= CL.MaxLayer(I); ++K) {
             Sw.Conv.push_back(N2(I, K).getValue() < Trig);
             Sw.ConvTies += (N2(I, K).getValue() == Trig);
          }
@@ -507,7 +508,7 @@ void captureSwitches(Switches &Sw) {
    const auto &Shear = VM->ComputeVertMixShear;
    if (Shear.Enabled &&
        (Tend->VelVertMixTendencyEnable || Tend->TracerVertMixTendencyEnable)) {
-      auto Ri = createHostMirrorCopy(VM->GradRichNumSmoothed);
+      auto Ri                  = createHostMirrorCopy(VM->GradRichNumSmoothed);
       const PassiveReal RiCrit = passive(Shear.ShearRiCrit);
       for (I4 I = 0; I < CL.NOwned; ++I)
          for (I4 K = CL.MinLayer(I) + 1; K <= CL.MaxLayer(I); ++K) {
@@ -521,7 +522,8 @@ void captureSwitches(Switches &Sw) {
       for (I4 I = 0; I < CL.NOwned; ++I)
          Sw.OSBL.push_back(Idx(I));
    }
-   auto U = createHostMirrorCopy(OceanState::getDefault()->getNormalVelocity(0));
+   auto U =
+       createHostMirrorCopy(OceanState::getDefault()->getNormalVelocity(0));
    for (I4 I = 0; I < EL.NOwned; ++I)
       for (I4 K = EL.MinLayer(I); K <= EL.MaxLayer(I); ++K) {
          const PassiveReal V = U(I, K).getValue();
@@ -545,9 +547,8 @@ SwitchFlips countFlips(const Switches &A, const Switches &B) {
       N += std::max(X.size(), Y.size()) - std::min(X.size(), Y.size());
       return globalSum(N);
    };
-   return {Diff(A.Conv, B.Conv),     Diff(A.OSBL, B.OSBL),
-           Diff(A.Shear, B.Shear),   Diff(A.Upwind, B.Upwind),
-           Diff(A.FCT, B.FCT)};
+   return {Diff(A.Conv, B.Conv), Diff(A.OSBL, B.OSBL), Diff(A.Shear, B.Shear),
+           Diff(A.Upwind, B.Upwind), Diff(A.FCT, B.FCT)};
 }
 
 std::string flipString(const SwitchFlips &F) {
@@ -578,7 +579,7 @@ struct ADConfig {
 #else
    bool Taylor = false;
 #endif
-   I4 MaxTracers = 1000;
+   I4 MaxTracers      = 1000;
    std::string Family = "Auto"; // Suite mode: SW | Tracer | ThreeD
    bool YInvariant    = false;  // Tracer family: tracers constant in y
    bool DirPerLoss    = false;  // ThreeD family: a direction per loss
@@ -629,11 +630,11 @@ ADConfig readADConfig() {
 // sum over tasks.
 
 Real localLoss(const ADConfig &C, PassiveReal GlobalArea) {
-   auto *Mesh        = HorzMesh::getDefault();
-   OceanState *State = OceanState::getDefault();
-   const auto Area   = Mesh->AreaCellH;
+   auto *Mesh          = HorzMesh::getDefault();
+   OceanState *State   = OceanState::getDefault();
+   const auto Area     = Mesh->AreaCellH;
    const LayerRange CL = cellLayers();
-   Real L = 0.0;
+   Real L              = 0.0;
 
    if (C.Loss == "SshSquared") {
       auto Ssh = createHostMirrorCopy(VertCoord::getDefault()->SshCell);
@@ -759,8 +760,8 @@ struct ControlSpec {
 struct Problem {
    ADConfig Cfg;
    StateRefs S;
-   Checkpoint C0;              // state after initialization
-   std::vector<HostVec> Dir;   // initial-state direction, per S.Control
+   Checkpoint C0;                   // state after initialization
+   std::vector<HostVec> Dir;        // initial-state direction, per S.Control
    std::vector<PassiveReal> Coeff0; // parameters (paramCoeffs) at the start
    TimeInstant T0;
    PassiveReal GlobalArea = 0;
@@ -913,7 +914,7 @@ std::vector<PassiveReal> primalRunV(const Problem &P, PassiveReal Eps,
    }
    if (Sw)
       Sw->clear();
-   ActiveLog = (Sw && FCTLogOn) ? Sw : nullptr;
+   ActiveLog  = (Sw && FCTLogOn) ? Sw : nullptr;
    bool AnyTI = false;
    for (const auto &L : P.Losses)
       AnyTI |= L.TimeIntegrated();
@@ -1005,16 +1006,16 @@ PassiveReal tangentRun(const Problem &P) { return tangentRunV(P)[0]; }
 // Gradient of every loss by checkpointing: the adjoint of the step-0 state
 // arrays and of the drag coefficients, per loss
 struct AdjResult {
-   std::vector<std::vector<HostVec>> Lambda; // [loss][array of S.All]
+   std::vector<std::vector<HostVec>> Lambda;    // [loss][array of S.All]
    std::vector<std::vector<PassiveReal>> Coeff; // [loss][paramCoeffs]
 };
 
 AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
-   auto *Stepper = TimeStepper::getDefault();
-   auto *State   = OceanState::getDefault();
-   Clock *Clk    = Stepper->getClock();
-   auto &Tape    = Real::getTape();
-   const I4 NSteps = P.Cfg.NSteps;
+   auto *Stepper      = TimeStepper::getDefault();
+   auto *State        = OceanState::getDefault();
+   Clock *Clk         = Stepper->getClock();
+   auto &Tape         = Real::getTape();
+   const I4 NSteps    = P.Cfg.NSteps;
    const StateRefs &S = P.S;
    const size_t NArr  = S.All.size();
 
@@ -1084,9 +1085,9 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
       TimeInstant Time = Times[N];
       Stepper->doStep(State, Time);
       const std::vector<Real> LStep = lossVector(P, false, true);
-      const std::vector<Real> LFin =
-          N == NSteps - 1 ? lossVector(P, true, false)
-                          : std::vector<Real>(NL, Real(0.0));
+      const std::vector<Real> LFin  = N == NSteps - 1
+                                          ? lossVector(P, true, false)
+                                          : std::vector<Real>(NL, Real(0.0));
       Tape.setPassive();
       {
          // Number of identifiers used by this step's tape
@@ -1184,8 +1185,8 @@ PassiveReal adjointDot(const Problem &P, const AdjResult &R, size_t Lk) {
    PassiveReal Loc = 0;
    if (P.Cfg.Control == "InitialState") {
       for (size_t Jc = 0; Jc < P.S.Control.size(); ++Jc) {
-         const size_t A   = P.S.Control[Jc];
-         const HostVec &D = P.Dir[Jc % 3];
+         const size_t A    = P.S.Control[Jc];
+         const HostVec &D  = P.Dir[Jc % 3];
          const HostVec &Lm = R.Lambda[Lk][A];
          for (size_t I = 0; I < D.size() && I < Lm.size(); ++I)
             Loc += D[I] * Lm[I];
@@ -1205,7 +1206,6 @@ PassiveReal adjointRun(const Problem &P, PassiveReal PrimalSec) {
    return adjointDot(P, adjointRunAll(P, PrimalSec), 0);
 }
 #endif
-
 
 //------------------------------------------------------------------------------
 // Suite mode: per-control gradient checks, by task family:
@@ -1264,8 +1264,8 @@ Stats arrayStats(const ArrayRef &R, const HostVec &X, I4 OnlyVar) {
 // owned only if OwnedOnly), 0 elsewhere. Halo copies get their owner's value
 // as long as F depends only on the global ID, layer, variable and value.
 template <class Fn>
-HostVec fieldOf(const ArrayRef &R, const HostVec &X, I4 OnlyVar,
-                bool OwnedOnly, Fn F) {
+HostVec fieldOf(const ArrayRef &R, const HostVec &X, I4 OnlyVar, bool OwnedOnly,
+                Fn F) {
    const LayerRange Rng = R.OnEdge ? edgeLayers() : cellLayers();
    auto *Dcmp           = Decomp::getDefault();
    const auto &IDs      = R.OnEdge ? Dcmp->EdgeIDH : Dcmp->CellIDH;
@@ -1315,7 +1315,7 @@ PassiveReal backgroundValue(const ArrayRef &R, const HostVec &X, I4 L) {
    }
    std::sort(V.begin(), V.end());
    PassiveReal Best = 0;
-   size_t BestN = 0;
+   size_t BestN     = 0;
    for (size_t I = 0; I < V.size();) {
       size_t J = I;
       while (J < V.size() && V[J] == V[I])
@@ -1334,9 +1334,9 @@ PassiveReal backgroundValue(const ArrayRef &R, const HostVec &X, I4 L) {
                  MPI_COMM_WORLD);
    PassiveReal Mode = 0, ModeN = 1;
    for (PassiveReal C : Cand) {
-      const PassiveReal N = globalSum(static_cast<PassiveReal>(
-          std::upper_bound(V.begin(), V.end(), C) -
-          std::lower_bound(V.begin(), V.end(), C)));
+      const PassiveReal N = globalSum(
+          static_cast<PassiveReal>(std::upper_bound(V.begin(), V.end(), C) -
+                                   std::lower_bound(V.begin(), V.end(), C)));
       if (N > ModeN) {
          ModeN = N;
          Mode  = C;
@@ -1375,18 +1375,17 @@ struct SmoothField {
    }
 };
 
-
 // Mesh geometry used by the region losses and smooth directions
 struct Geometry {
-   bool Sphere = false;
+   bool Sphere        = false;
    PassiveReal Radius = 0, XMin = 0, XMax = 0, YMin = 0, YMax = 0;
 };
 
 Geometry geometry() {
    auto *Mesh = HorzMesh::getDefault();
    Geometry G;
-   G.Sphere = Mesh->OnSphere;
-   G.Radius = Mesh->SphereRadius.getValue();
+   G.Sphere         = Mesh->OnSphere;
+   G.Radius         = Mesh->SphereRadius.getValue();
    PassiveReal XMin = INFINITY, XMax = -INFINITY, YMin = INFINITY,
                YMax = -INFINITY;
    for (I4 C = 0; C < Mesh->NCellsOwned; ++C) {
@@ -1409,16 +1408,14 @@ struct TaylorVerdict {
    PassiveReal Slope = NAN, FdRel = INFINITY, Sigma = 0, Central = INFINITY;
 };
 
-TaylorVerdict taylorCheck(PassiveReal J0, PassiveReal Gd,
-                          const std::vector<PassiveReal> &Eps,
-                          const std::vector<PassiveReal> &Jv,
-                          const std::vector<bool> &Sw,
-                          const std::vector<PassiveReal> &NEps,
-                          const std::vector<PassiveReal> &NJ,
-                          const std::vector<bool> &NSw, bool UseCentral,
-                          const std::vector<PassiveReal> &CEps,
-                          const std::vector<PassiveReal> &CJp,
-                          const std::vector<PassiveReal> &CJm) {
+TaylorVerdict
+taylorCheck(PassiveReal J0, PassiveReal Gd, const std::vector<PassiveReal> &Eps,
+            const std::vector<PassiveReal> &Jv, const std::vector<bool> &Sw,
+            const std::vector<PassiveReal> &NEps,
+            const std::vector<PassiveReal> &NJ, const std::vector<bool> &NSw,
+            bool UseCentral, const std::vector<PassiveReal> &CEps,
+            const std::vector<PassiveReal> &CJp,
+            const std::vector<PassiveReal> &CJm) {
    const int Window        = 3;
    const PassiveReal Slope = 2.0, Tol = 0.2, Resolve = 10.0, FdRtol = 1e-6;
    TaylorVerdict V;
@@ -1523,8 +1520,8 @@ TaylorVerdict taylorCheck(PassiveReal J0, PassiveReal Gd,
       SlopeOk = SlopeOk || std::abs(Sl - 2) <= 0.3;
    }
    for (size_t I = 0; I < NC; ++I)
-      AtNoise = AtNoise ||
-                (Rel[I] <= std::max(2 * Bound[I], 1e-6) && Rel[I] <= 1e-3);
+      AtNoise =
+          AtNoise || (Rel[I] <= std::max(2 * Bound[I], 1e-6) && Rel[I] <= 1e-3);
    const bool Ok =
        V.Central <= 1e-6 || (SlopeOk && V.Central <= 1e-4) || AtNoise;
    V.Status = Ok ? "central" : "fail";
@@ -1574,8 +1571,8 @@ void runCase(Problem &P, const std::string &Family, const std::string &Case,
              LogMode Log, const std::vector<PassiveReal> &EpsState,
              const std::vector<PassiveReal> &EpsParam, bool UseCentral,
              PassiveReal PrimalSec) {
-   P.Losses        = std::move(Losses);
-   const size_t NL = P.Losses.size();
+   P.Losses              = std::move(Losses);
+   const size_t NL       = P.Losses.size();
    const std::string Tag = fmt::format("family={} case={}", Family, Case);
    Switches Sw0;
    useControl(P, Ctls[0]);
@@ -1597,7 +1594,7 @@ void runCase(Problem &P, const std::string &Family, const std::string &Case,
 
    std::vector<std::vector<PassiveReal>> G(Ctls.size());
 #ifdef OMEGA_AD_REVERSE
-   P.AllControls = true;
+   P.AllControls     = true;
    const AdjResult R = adjointRunAll(P, PrimalSec);
    for (size_t Ic = 0; Ic < Ctls.size(); ++Ic) {
       useControl(P, Ctls[Ic]);
@@ -1700,17 +1697,16 @@ void runCase(Problem &P, const std::string &Family, const std::string &Case,
 
 const std::vector<PassiveReal> EpsDefault{1e-3, 3e-4, 1e-4, 3e-5, 1e-5,
                                           3e-6, 1e-6, 3e-7, 1e-7};
-const std::vector<PassiveReal> EpsFCT{1e-3, 3e-4, 1e-4, 3e-5, 1e-5,
-                                      3e-6, 1e-6, 3e-7, 1e-7, 3e-8,
-                                      1e-8, 3e-9, 1e-9};
+const std::vector<PassiveReal> EpsFCT{1e-3, 3e-4, 1e-4, 3e-5, 1e-5, 3e-6, 1e-6,
+                                      3e-7, 1e-7, 3e-8, 1e-8, 3e-9, 1e-9};
 const std::vector<PassiveReal> EpsParamSW{1.0,  3e-1, 1e-1, 3e-2, 1e-2,
                                           3e-3, 1e-3, 3e-4, 1e-4, 3e-5,
                                           1e-5, 3e-6, 1e-6};
 
 // ssh range of the owned cells (current state)
 PassiveReal sshRange() {
-   auto *Mesh = HorzMesh::getDefault();
-   auto Ssh   = createHostMirrorCopy(VertCoord::getDefault()->SshCell);
+   auto *Mesh     = HorzMesh::getDefault();
+   auto Ssh       = createHostMirrorCopy(VertCoord::getDefault()->SshCell);
    PassiveReal Mn = INFINITY, Mx = -INFINITY;
    for (I4 C = 0; C < Mesh->NCellsOwned; ++C) {
       Mn = std::min(Mn, Ssh(C).getValue());
@@ -1720,23 +1716,26 @@ PassiveReal sshRange() {
 }
 
 void familySW(Problem &P, PassiveReal Sec) {
-   auto *Mesh = HorzMesh::getDefault();
-   auto *Dcmp = Decomp::getDefault();
-   StateRefs &S = P.S;
+   auto *Mesh         = HorzMesh::getDefault();
+   auto *Dcmp         = Decomp::getDefault();
+   StateRefs &S       = P.S;
    const ArrayRef &RH = S.All[S.Control[0]], &RU = S.All[S.Control[1]];
    const HostVec &H0 = P.C0[S.Control[0]], &U0 = P.C0[S.Control[1]];
-   const I4 NOwn     = Mesh->NCellsOwned;
-   const Geometry Geo = geometry();
+   const I4 NOwn           = Mesh->NCellsOwned;
+   const Geometry Geo      = geometry();
    const PassiveReal Range = sshRange();
    std::vector<LossSpec> L;
    L.push_back({"SshSquared", LossKind::SshSquared});
-   L.push_back({"WeightedSum(u)", LossKind::WSu, 0,
-                gaussField(RU, U0, 1.0, -1, 31, true), {}});
+   L.push_back({"WeightedSum(u)",
+                LossKind::WSu,
+                0,
+                gaussField(RU, U0, 1.0, -1, 31, true),
+                {}});
    {
       // Misfit(ssh): reference from h perturbed by 1% of the ssh range
-      std::vector<HostVec> D  = zeroDirs(P);
-      const LayerRange CL     = cellLayers();
-      const PassiveReal Amp   = 0.01 * std::max(Range, 1e-3);
+      std::vector<HostVec> D = zeroDirs(P);
+      const LayerRange CL    = cellLayers();
+      const PassiveReal Amp  = 0.01 * std::max(Range, 1e-3);
       for (size_t I = 0; I < H0.size(); ++I) {
          I4 IH, K, Var;
          RH.split(I, IH, K, Var);
@@ -1759,7 +1758,8 @@ void familySW(Problem &P, PassiveReal Sec) {
          bool In;
          if (Geo.Sphere) {
             const PassiveReal Lat = Mesh->LatCellH(C).getValue() * 180 / M_PI;
-            PassiveReal Lon = std::fmod(Mesh->LonCellH(C).getValue() * 180 / M_PI, 360.0);
+            PassiveReal Lon =
+                std::fmod(Mesh->LonCellH(C).getValue() * 180 / M_PI, 360.0);
             if (Lon < 0)
                Lon += 360;
             In = Lat >= 20 && Lat <= 50 && Lon >= 0 && Lon <= 60;
@@ -1769,8 +1769,7 @@ void familySW(Problem &P, PassiveReal Sec) {
                  Mesh->YCellH(C).getValue() <=
                      Geo.YMin + 0.25 * (Geo.YMax - Geo.YMin);
          }
-         M.W.push_back(In ? Mesh->AreaCellH(C).getValue() / P.GlobalArea
-                          : 0.0);
+         M.W.push_back(In ? Mesh->AreaCellH(C).getValue() / P.GlobalArea : 0.0);
       }
       L.push_back(M);
    }
@@ -1778,15 +1777,15 @@ void familySW(Problem &P, PassiveReal Sec) {
    {
       const Stats St = arrayStats(RH, H0, -1);
       ControlSpec C{"initial h", "random", false, zeroDirs(P)};
-      C.Dir[0] = gaussField(RH, H0,
-                            std::max(Range, 1e-4 * (St.N > 0 ? St.Sum / St.N : 0)),
-                            -1, 33);
+      C.Dir[0] = gaussField(
+          RH, H0, std::max(Range, 1e-4 * (St.N > 0 ? St.Sum / St.N : 0)), -1,
+          33);
       Ctls.push_back(C);
    }
    {
       ControlSpec C{"initial u", "random", false, zeroDirs(P)};
-      C.Dir[1] = gaussField(RU, U0, std::max(arrayStats(RU, U0, -1).AbsMax, 0.01),
-                            -1, 34);
+      C.Dir[1] = gaussField(
+          RU, U0, std::max(arrayStats(RU, U0, -1).AbsMax, 0.01), -1, 34);
       Ctls.push_back(C);
    }
    addParamControls(P, Ctls);
@@ -1795,16 +1794,19 @@ void familySW(Problem &P, PassiveReal Sec) {
 }
 
 void familyThreeD(Problem &P, PassiveReal Sec) {
-   auto *Mesh = HorzMesh::getDefault();
-   auto *Dcmp = Decomp::getDefault();
-   StateRefs &S = P.S;
+   auto *Mesh         = HorzMesh::getDefault();
+   auto *Dcmp         = Decomp::getDefault();
+   StateRefs &S       = P.S;
    const ArrayRef &RU = S.All[S.Control[1]], &RT = S.All[S.Control[2]];
    const HostVec &U0 = P.C0[S.Control[1]], &T0 = P.C0[S.Control[2]];
-   const I4 NOwn     = Mesh->NCellsOwned;
+   const I4 NOwn = Mesh->NCellsOwned;
    std::vector<LossSpec> L;
    L.push_back({"SshSquared", LossKind::SshSquared});
-   L.push_back({"WeightedSum(T)", LossKind::WST, 0,
-                gaussField(RT, T0, 1.0, -1, 41, true), {}});
+   L.push_back({"WeightedSum(T)",
+                LossKind::WST,
+                0,
+                gaussField(RT, T0, 1.0, -1, 41, true),
+                {}});
    {
       LossSpec M{"Misfit(u)", LossKind::MisfitU, 0,
                  gaussField(RU, U0, 1.0, -1, 42, true),
@@ -1855,13 +1857,13 @@ void familyThreeD(Problem &P, PassiveReal Sec) {
 }
 
 void familyTracer(Problem &P, PassiveReal Sec) {
-   auto *Mesh = HorzMesh::getDefault();
-   auto *Dcmp = Decomp::getDefault();
-   StateRefs &S = P.S;
+   auto *Mesh         = HorzMesh::getDefault();
+   auto *Dcmp         = Decomp::getDefault();
+   StateRefs &S       = P.S;
    const ArrayRef &RU = S.All[S.Control[1]], &RT = S.All[S.Control[2]];
    const HostVec &U0 = P.C0[S.Control[1]], &T0 = P.C0[S.Control[2]];
-   const I4 NOwn     = Mesh->NCellsOwned;
-   const I4 NTr      = Tracers::getNumTracers();
+   const I4 NOwn      = Mesh->NCellsOwned;
+   const I4 NTr       = Tracers::getNumTracers();
    const Geometry Geo = geometry();
    const bool HasFCT  = Tendencies::getDefault()->TracerHorzAdv.FCT;
    const PassiveReal LScale =
@@ -1871,7 +1873,7 @@ void familyTracer(Problem &P, PassiveReal Sec) {
        Geo.Sphere ? 0.35 * Geo.Radius : 0.125 * (Geo.XMax - Geo.XMin);
    const auto &XC = Mesh->XCellH, &YC = Mesh->YCellH, &ZC = Mesh->ZCellH;
    const auto &XE = Mesh->XEdgeH, &YE = Mesh->YEdgeH, &ZE = Mesh->ZEdgeH;
-   const bool YInv = P.Cfg.YInvariant;
+   const bool YInv  = P.Cfg.YInvariant;
    const I4 NTrUsed = std::min(NTr, P.Cfg.MaxTracers);
    for (I4 Lt = 0; Lt < NTrUsed; ++Lt) {
       const Stats St = arrayStats(RT, T0, Lt);
@@ -1885,7 +1887,7 @@ void familyTracer(Problem &P, PassiveReal Sec) {
       runFrom(P, zeroDirs(P));
       PassiveReal Center[3] = {0, 0, 0};
       {
-         auto Tr = createHostMirrorCopy(Tracers::getAll(0));
+         auto Tr             = createHostMirrorCopy(Tracers::getAll(0));
          const LayerRange CL = cellLayers();
          struct {
             double V;
@@ -1914,9 +1916,9 @@ void familyTracer(Problem &P, PassiveReal Sec) {
       LossSpec Region{"Region", LossKind::RegionT, Lt};
       {
          PassiveReal Sum = 0;
-         const PassiveReal CN = std::sqrt(Center[0] * Center[0] +
-                                          Center[1] * Center[1] +
-                                          Center[2] * Center[2]);
+         const PassiveReal CN =
+             std::sqrt(Center[0] * Center[0] + Center[1] * Center[1] +
+                       Center[2] * Center[2]);
          for (I4 C = 0; C < NOwn; ++C) {
             PassiveReal Dist;
             if (Geo.Sphere) {
@@ -1924,7 +1926,8 @@ void familyTracer(Problem &P, PassiveReal Sec) {
                                         YC(C).getValue() * Center[1] +
                                         ZC(C).getValue() * Center[2]) /
                                        (CN * Geo.Radius);
-               Dist = Geo.Radius * std::acos(std::max(-1.0, std::min(1.0, Dot)));
+               Dist =
+                   Geo.Radius * std::acos(std::max(-1.0, std::min(1.0, Dot)));
             } else {
                Dist = std::abs(XC(C).getValue() - Center[0]);
             }
@@ -1941,10 +1944,9 @@ void familyTracer(Problem &P, PassiveReal Sec) {
       LossSpec Misfit{"Misfit", LossKind::MisfitTr, Lt};
       {
          std::vector<HostVec> D = zeroDirs(P);
-         D[2] = fieldOf(RT, T0, Lt, false,
-                        [&](PassiveReal X, I4, I8, I4, I4) {
-                           return 0.05 * (X - Bg);
-                        });
+         D[2] = fieldOf(RT, T0, Lt, false, [&](PassiveReal X, I4, I8, I4, I4) {
+            return 0.05 * (X - Bg);
+         });
          runFrom(P, D);
          Misfit.Ref = RT.get();
          for (I4 C = 0; C < NOwn; ++C)
@@ -1972,25 +1974,26 @@ void familyTracer(Problem &P, PassiveReal Sec) {
                Ph[I] = 2 * M_PI * U(Gen);
             const PassiveReal Lo = St.Min,
                               Sc = std::max(St.Max - St.Min, 1e-300);
-            C.Dir[2] = fieldOf(RT, T0, Lt, false,
-                               [&](PassiveReal X, I4, I8, I4, I4) {
-                                  PassiveReal R = 0;
-                                  for (int I = 0; I < 3; ++I)
-                                     R += std::sin(A[I] * (X - Lo) / Sc + Ph[I]) / 3;
-                                  return (X - Bg) * (1 + 0.5 * R);
-                               });
+            C.Dir[2] =
+                fieldOf(RT, T0, Lt, false, [&](PassiveReal X, I4, I8, I4, I4) {
+                   PassiveReal R = 0;
+                   for (int I = 0; I < 3; ++I)
+                      R += std::sin(A[I] * (X - Lo) / Sc + Ph[I]) / 3;
+                   return (X - Bg) * (1 + 0.5 * R);
+                });
          } else {
             const SmoothField F(LScale, 71 + Lt);
             PassiveReal FMax = 0;
             for (I4 Cc = 0; Cc < NOwn; ++Cc)
-               FMax = std::max(FMax, std::abs(F(XC(Cc).getValue(),
-                                                YC(Cc).getValue(),
-                                                ZC(Cc).getValue())));
-            FMax = std::max(globalMax(FMax), 1e-300);
+               FMax = std::max(FMax,
+                               std::abs(F(XC(Cc).getValue(), YC(Cc).getValue(),
+                                          ZC(Cc).getValue())));
+            FMax     = std::max(globalMax(FMax), 1e-300);
             C.Dir[2] = fieldOf(
                 RT, T0, Lt, false, [&](PassiveReal X, I4 IH, I8, I4, I4) {
                    const PassiveReal R = F(XC(IH).getValue(), YC(IH).getValue(),
-                                           ZC(IH).getValue()) / FMax;
+                                           ZC(IH).getValue()) /
+                                         FMax;
                    return (X - Bg) * (1 + 0.5 * R);
                 });
          }
@@ -2011,14 +2014,14 @@ void familyTracer(Problem &P, PassiveReal Sec) {
                                              YInv ? 0.0 : YE(E).getValue(),
                                              ZE(E).getValue())));
          FMax = std::max(globalMax(FMax), 1e-300);
-         C.Dir[1] = fieldOf(RU, U0, -1, false,
-                            [&](PassiveReal X, I4 IH, I8, I4, I4) {
-                               const PassiveReal R =
-                                   F(XE(IH).getValue(),
-                                     YInv ? 0.0 : YE(IH).getValue(),
-                                     ZE(IH).getValue()) / FMax;
-                               return X * (1 + 0.5 * R);
-                            });
+         C.Dir[1] =
+             fieldOf(RU, U0, -1, false, [&](PassiveReal X, I4 IH, I8, I4, I4) {
+                const PassiveReal R =
+                    F(XE(IH).getValue(), YInv ? 0.0 : YE(IH).getValue(),
+                      ZE(IH).getValue()) /
+                    FMax;
+                return X * (1 + 0.5 * R);
+             });
          Ctls.push_back(C);
       }
       FCTLogTracer = Lt;
@@ -2082,10 +2085,10 @@ int main(int argc, char **argv) {
          P.Coeff0.push_back(X->getValue());
       }
       for (size_t J = 0; J < 3; ++J)
-         P.Dir.push_back(initialDirection(P.S.All[P.S.Control[J]],
-                                          P.C0[P.S.Control[J]]));
+         P.Dir.push_back(
+             initialDirection(P.S.All[P.S.Control[J]], P.C0[P.S.Control[J]]));
       {
-         auto *Mesh = HorzMesh::getDefault();
+         auto *Mesh    = HorzMesh::getDefault();
          PassiveReal A = 0;
          for (I4 I = 0; I < Mesh->NCellsOwned; ++I)
             A += Mesh->AreaCellH(I).getValue();
@@ -2097,19 +2100,20 @@ int main(int argc, char **argv) {
                    ? fmt::format(" (explicit {}, implicit {})", P.Coeff0[0],
                                  P.Coeff0[1])
                : isParamGroup(P.Cfg.Control)
-                   ? fmt::format(" ({})", [&] {
-                        std::string V;
-                        for (size_t K = 0; K < P.Coeff0.size(); ++K)
-                           if (ParamGroup[K] == P.Cfg.Control)
-                              V += fmt::format("{} ", P.Coeff0[K]);
-                        return V;
-                     }())
+                   ? fmt::format(" ({})",
+                                 [&] {
+                                    std::string V;
+                                    for (size_t K = 0; K < P.Coeff0.size(); ++K)
+                                       if (ParamGroup[K] == P.Cfg.Control)
+                                          V += fmt::format("{} ", P.Coeff0[K]);
+                                    return V;
+                                 }())
                    : std::string(""));
 
       if (P.Cfg.Check == "Suite") {
-         FCTLogOn = false;
+         FCTLogOn                           = false;
          TracerHorzAdvOnCell::SwitchLogHook = fctSwitchHook;
-         PassiveReal Sec = 0;
+         PassiveReal Sec                    = 0;
          primalRun(P, 0.0, nullptr, nullptr, &Sec);
          checkSuite(P, Sec);
          TracerHorzAdvOnCell::SwitchLogHook = nullptr;
@@ -2118,78 +2122,82 @@ int main(int argc, char **argv) {
          LOG_INFO("ADDriver: done");
          Err = OMEGA::ocnFinalize(P.T0);
       } else {
-      PassiveReal PrimalSec = 0;
-      Switches Sw0, SwP, SwM;
-      const PassiveReal J0 =
-          primalRun(P, 0.0, nullptr, nullptr, &PrimalSec, &Sw0);
-      LOG_INFO("ADDriver: J = {:.16e} (primal {:.3e} s per step)", J0,
-               PrimalSec);
-      {
-         // The switch log of a repeated base run must match (determinism)
-         Switches SwR;
-         const PassiveReal JR =
-             primalRun(P, 0.0, nullptr, nullptr, nullptr, &SwR);
-         LOG_INFO("ADDriver: repeated base run: J diff {:.3e}, flips [{}]; "
-                  "N^2 exactly at the convective trigger: {} (all steps)",
-                  JR - J0, flipString(countFlips(Sw0, SwR)),
-                  globalSum(Sw0.ConvTies));
-      }
+         PassiveReal PrimalSec = 0;
+         Switches Sw0, SwP, SwM;
+         const PassiveReal J0 =
+             primalRun(P, 0.0, nullptr, nullptr, &PrimalSec, &Sw0);
+         LOG_INFO("ADDriver: J = {:.16e} (primal {:.3e} s per step)", J0,
+                  PrimalSec);
+         {
+            // The switch log of a repeated base run must match (determinism)
+            Switches SwR;
+            const PassiveReal JR =
+                primalRun(P, 0.0, nullptr, nullptr, nullptr, &SwR);
+            LOG_INFO("ADDriver: repeated base run: J diff {:.3e}, flips [{}]; "
+                     "N^2 exactly at the convective trigger: {} (all steps)",
+                     JR - J0, flipString(countFlips(Sw0, SwR)),
+                     globalSum(Sw0.ConvTies));
+         }
 
 #ifdef OMEGA_AD_FORWARD
-      const PassiveReal Dot = tangentRun(P);
-      LOG_INFO("ADDriver: forward: dJ/dd = {:.16e}", Dot);
+         const PassiveReal Dot = tangentRun(P);
+         LOG_INFO("ADDriver: forward: dJ/dd = {:.16e}", Dot);
 #else
-      const PassiveReal Dot = adjointRun(P, PrimalSec);
-      LOG_INFO("ADDriver: reverse: <grad J, d> = {:.16e}", Dot);
+         const PassiveReal Dot = adjointRun(P, PrimalSec);
+         LOG_INFO("ADDriver: reverse: <grad J, d> = {:.16e}", Dot);
 #endif
 
-      // Central finite differences. The one-sided differences are reported
-      // too: where the loss has a kink at x0 (e.g. a limiter tie), the
-      // central difference converges to the mean of the two one-sided
-      // derivatives, AD to one of them (or to neither, at a tie)
-      PassiveReal Best = INFINITY, BestFwd = INFINITY, BestBwd = INFINITY;
-      auto rel = [Dot](PassiveReal X) {
-         return std::abs(X - Dot) / std::max(std::abs(Dot), 1e-300);
-      };
-      // Taylor test along d: the remainder |J(x0 + e d) - J0 - e g| (g the AD
-      // directional derivative) is O(e^2) where J is smooth and no switch
-      // flips; the observed order is from consecutive step sizes
-      PassiveReal PrevE = 0, PrevRP = 0, PrevRM = 0;
-      for (R8 E : P.Cfg.FDEpsilons) {
-         const PassiveReal JP = primalRun(P, E, nullptr, nullptr, nullptr, &SwP);
-         const PassiveReal JM = primalRun(P, -E, nullptr, nullptr, nullptr, &SwM);
-         const PassiveReal RP = std::abs(JP - J0 - E * Dot);
-         const PassiveReal RM = std::abs(JM - J0 + E * Dot);
-         const SwitchFlips FP = countFlips(Sw0, SwP), FM = countFlips(Sw0, SwM);
-         std::string Order = "";
-         if (PrevE > 0 && RP > 0 && RM > 0 && PrevRP > 0 && PrevRM > 0)
-            Order = fmt::format(", order +{:.2f} -{:.2f}",
-                                std::log(PrevRP / RP) / std::log(PrevE / E),
-                                std::log(PrevRM / RM) / std::log(PrevE / E));
-         LOG_INFO("ADDriver: Taylor eps {:.0e}: remainder +{:.3e} -{:.3e}{}; "
-                  "flips + [{}] - [{}]",
-                  E, RP, RM, Order, flipString(FP), flipString(FM));
-         PrevE  = E;
-         PrevRP = RP;
-         PrevRM = RM;
-         const PassiveReal FD = (JP - JM) / (2 * E);
-         const PassiveReal Fw = (JP - J0) / E, Bw = (J0 - JM) / E;
-         Best    = std::min(Best, rel(FD));
-         BestFwd = std::min(BestFwd, rel(Fw));
-         BestBwd = std::min(BestBwd, rel(Bw));
-         LOG_INFO("ADDriver: FD eps {:.0e}: dJ/dd = {:.16e}, rel diff to AD "
-                  "{:.3e} (one-sided: forward {:.3e}, backward {:.3e})",
-                  E, FD, rel(FD), rel(Fw), rel(Bw));
-      }
-      LOG_INFO("ADDriver: best FD agreement {:.3e} (one-sided: forward "
-               "{:.3e}, backward {:.3e})",
-               Best, BestFwd, BestBwd);
+         // Central finite differences. The one-sided differences are reported
+         // too: where the loss has a kink at x0 (e.g. a limiter tie), the
+         // central difference converges to the mean of the two one-sided
+         // derivatives, AD to one of them (or to neither, at a tie)
+         PassiveReal Best = INFINITY, BestFwd = INFINITY, BestBwd = INFINITY;
+         auto rel = [Dot](PassiveReal X) {
+            return std::abs(X - Dot) / std::max(std::abs(Dot), 1e-300);
+         };
+         // Taylor test along d: the remainder |J(x0 + e d) - J0 - e g| (g the
+         // AD directional derivative) is O(e^2) where J is smooth and no switch
+         // flips; the observed order is from consecutive step sizes
+         PassiveReal PrevE = 0, PrevRP = 0, PrevRM = 0;
+         for (R8 E : P.Cfg.FDEpsilons) {
+            const PassiveReal JP =
+                primalRun(P, E, nullptr, nullptr, nullptr, &SwP);
+            const PassiveReal JM =
+                primalRun(P, -E, nullptr, nullptr, nullptr, &SwM);
+            const PassiveReal RP = std::abs(JP - J0 - E * Dot);
+            const PassiveReal RM = std::abs(JM - J0 + E * Dot);
+            const SwitchFlips FP = countFlips(Sw0, SwP),
+                              FM = countFlips(Sw0, SwM);
+            std::string Order    = "";
+            if (PrevE > 0 && RP > 0 && RM > 0 && PrevRP > 0 && PrevRM > 0)
+               Order = fmt::format(", order +{:.2f} -{:.2f}",
+                                   std::log(PrevRP / RP) / std::log(PrevE / E),
+                                   std::log(PrevRM / RM) / std::log(PrevE / E));
+            LOG_INFO(
+                "ADDriver: Taylor eps {:.0e}: remainder +{:.3e} -{:.3e}{}; "
+                "flips + [{}] - [{}]",
+                E, RP, RM, Order, flipString(FP), flipString(FM));
+            PrevE                = E;
+            PrevRP               = RP;
+            PrevRM               = RM;
+            const PassiveReal FD = (JP - JM) / (2 * E);
+            const PassiveReal Fw = (JP - J0) / E, Bw = (J0 - JM) / E;
+            Best    = std::min(Best, rel(FD));
+            BestFwd = std::min(BestFwd, rel(Fw));
+            BestBwd = std::min(BestBwd, rel(Bw));
+            LOG_INFO("ADDriver: FD eps {:.0e}: dJ/dd = {:.16e}, rel diff to AD "
+                     "{:.3e} (one-sided: forward {:.3e}, backward {:.3e})",
+                     E, FD, rel(FD), rel(Fw), rel(Bw));
+         }
+         LOG_INFO("ADDriver: best FD agreement {:.3e} (one-sided: forward "
+                  "{:.3e}, backward {:.3e})",
+                  Best, BestFwd, BestBwd);
 
-      // Leave the model in its initialized state
-      setControl(P, 0.0);
-      TimeStepper::getDefault()->getClock()->setCurrentTime(P.T0);
-      LOG_INFO("ADDriver: done");
-      Err = OMEGA::ocnFinalize(P.T0);
+         // Leave the model in its initialized state
+         setControl(P, 0.0);
+         TimeStepper::getDefault()->getClock()->setCurrentTime(P.T0);
+         LOG_INFO("ADDriver: done");
+         Err = OMEGA::ocnFinalize(P.T0);
       } // Single
    }
    Pacer::finalize();

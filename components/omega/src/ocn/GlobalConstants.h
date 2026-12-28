@@ -37,13 +37,14 @@ constexpr ConstReal Gravity =
     pcd::standard_acceleration_of_gravity; // Acceleration due to gravity ~
                                            // m/s^2 (from Physical Constants
                                            // Dictionary)
-constexpr ConstReal CDay = 86400.0;             // Seconds in a calendar day ~ sec
+constexpr ConstReal CDay = 86400.0;        // Seconds in a calendar day ~ sec
 constexpr ConstReal Omega =
     pcd::angular_velocity; // Angular velocity of the Earth ~ rad/sec (from
                            // Physical Constants Dictionary)
-constexpr ConstReal SDay   = TwoPi / Omega;    // Seconds in a sidereal day ~ sec
-constexpr ConstReal REarth = pcd::mean_radius; // Mean radius of the Earth ~ m (from
-                                          // Physical Constants Dictionary)
+constexpr ConstReal SDay = TwoPi / Omega; // Seconds in a sidereal day ~ sec
+constexpr ConstReal REarth =
+    pcd::mean_radius; // Mean radius of the Earth ~ m (from
+                      // Physical Constants Dictionary)
 
 /// Physical constants
 constexpr ConstReal TkTrip =
@@ -106,13 +107,14 @@ constexpr ConstReal Deg2Rad =
 constexpr ConstReal Salt2PPt = 1000.0; // Salinity (kg/kg) to parts per thousand
 constexpr ConstReal SS0      = pcd::ocean_reference_salinity_teos10;
 // Standard ocean reference salinity ~ g/kg (from Physical Constants Dictionary)
-constexpr ConstReal Psu2Gpkg = pcd::reference_salinity_per_practical_salinity_teos10;
+constexpr ConstReal Psu2Gpkg =
+    pcd::reference_salinity_per_practical_salinity_teos10;
 // Unit conversion factor for salinities (psu -> g/kg) (from Physical Constants
 // Dictionary)
-constexpr ConstReal Sfac       = 0.0248826675584615; // 1 / (40 * Psu2Gpkg)
-constexpr ConstReal PPt2Salt   = 1.0e-3;    // Parts per thousand to salinity (kg/kg)
-constexpr ConstReal Mass2Sv    = 1.0e-12;   // Mass flux (kg/s) to Sverdrup
-constexpr ConstReal Heat2Pw    = 4.186e-15; // Heat flux (W) to Petawatt
+constexpr ConstReal Sfac     = 0.0248826675584615; // 1 / (40 * Psu2Gpkg)
+constexpr ConstReal PPt2Salt = 1.0e-3; // Parts per thousand to salinity (kg/kg)
+constexpr ConstReal Mass2Sv  = 1.0e-12;     // Mass flux (kg/s) to Sverdrup
+constexpr ConstReal Heat2Pw  = 4.186e-15;   // Heat flux (W) to Petawatt
 constexpr ConstReal Salt2SvPpt = 1.0e-9;    // Salt flux (kg/s) to Sv*ppt
 constexpr ConstReal Salt2MmDay = 3.1536e+5; // Salt flux to water flux (mm/day)
 constexpr ConstReal Db2Pa      = 1.0e4;     // Decibar to Pascal
@@ -121,7 +123,8 @@ constexpr ConstReal Cm2M       = 1.0e-2;    // Centimeters to meters
 constexpr ConstReal M2Cm       = 1.0e2;     // Meters to centimeters
 constexpr ConstReal HFluxFac =
     1.0 / (RhoSw * Cp0Sw); // Heat flux (W/m^2) to Conserv Temp flux (C*m/s)
-constexpr ConstReal FwFluxFac = 1.e-6; // Fw flux (kg/m^2/s) to salt((msu/psu)*m/s)
+constexpr ConstReal FwFluxFac =
+    1.e-6; // Fw flux (kg/m^2/s) to salt((msu/psu)*m/s)
 constexpr ConstReal SaltFac =
     -OcnRefSal * FwFluxFac; // Fw flux (kg/m^2/s) to salt flux (msu*m/s)
 constexpr ConstReal SFluxFac =

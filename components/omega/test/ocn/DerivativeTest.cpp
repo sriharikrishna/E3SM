@@ -92,7 +92,8 @@ struct TestSetup {
       return (2 + Kokkos::cos(Lon) * Kokkos::pow(Kokkos::cos(Lat), 4));
    }
    KOKKOS_FUNCTION Real velocityX(Real Lon, Real Lat) const {
-      return -Kokkos::pow(Kokkos::sin(Lon), 2) * Kokkos::pow(Kokkos::cos(Lat), 3);
+      return -Kokkos::pow(Kokkos::sin(Lon), 2) *
+             Kokkos::pow(Kokkos::cos(Lat), 3);
    }
    KOKKOS_FUNCTION Real velocityY(Real Lon, Real Lat) const {
       return -4 * Kokkos::sin(Lon) * Kokkos::cos(Lon) *
@@ -250,7 +251,7 @@ class Directional {
    // everywhere without R); returns the output number
    template <class V>
    size_t output(const V &A, const ActiveRange *R = nullptr) {
-      auto H        = createHostMirrorCopy(A);
+      auto H         = createHostMirrorCopy(A);
       const size_t J = newOutput(H.span());
       for (size_t I = 0; I < H.span(); ++I) {
          bool Used = true;
@@ -272,7 +273,7 @@ class Directional {
    }
 
    int finish(const std::string &Label) {
-      int Err = 0;
+      int Err     = 0;
       this->Label = Label;
 #ifdef OMEGA_AD_FORWARD
       const PassiveReal Dot = weightedSum(Outs);
@@ -306,8 +307,7 @@ class Directional {
       Tape.evaluateForward();
       for (size_t J = 0; J < Outs.size(); ++J)
          for (size_t I = 0; I < Outs[J].size(); ++I)
-            Outs[J][I] =
-                OutIds[J][I] != 0 ? Tape.gradient(OutIds[J][I]) : 0.0;
+            Outs[J][I] = OutIds[J][I] != 0 ? Tape.gradient(OutIds[J][I]) : 0.0;
       Tape.reset();
 
       const PassiveReal Replay = weightedSum(Outs);
@@ -328,7 +328,7 @@ class Directional {
                     const std::vector<HostVec> *Base = nullptr) {
       int Err = 0;
 #ifdef OMEGA_AD_REVERSE
-      PassiveReal Adj = AdjDot;
+      PassiveReal Adj           = AdjDot;
       std::vector<HostVec> Diff = Ref;
       if (Base) {
          Adj -= weightedSum(*Base);
@@ -418,7 +418,6 @@ class Directional {
    std::vector<std::vector<Real::Identifier>> OutIds;
 #endif
 };
-
 
 // Relative max-norm difference of AD and reference tangents over owned
 // entries in active layers: max|AD - Ref| / max|AD|, reduced over all tasks.
@@ -653,63 +652,63 @@ int testScalarMath() {
    parallelFor(
        {1}, KOKKOS_LAMBDA(int) {
           Real X = XV(0);
-          Y(0)  = Kokkos::sqrt(X);
-          Y(1)  = Kokkos::exp(X);
-          Y(2)  = Kokkos::log(X);
-          Y(3)  = Kokkos::log10(X);
-          Y(4)  = Kokkos::sin(X);
-          Y(5)  = Kokkos::cos(X);
-          Y(6)  = Kokkos::tanh(X);
-          Y(7)  = Kokkos::erf(X);
-          Y(8)  = Kokkos::pow(X, Real(2.5));
-          Y(9)  = Kokkos::pow(Real(2.5), X);
-          Y(10) = Kokkos::max(X, Real(0.5_Real));
-          Y(11) = Kokkos::max(X, Real(0.9_Real));
-          Y(12) = Kokkos::min(X, Real(0.9_Real));
-          Y(13) = Kokkos::abs(-X);
-          Y(14) = Kokkos::atan(X);
-          Y(15) = Kokkos::asin(X);
-          Y(16) = Kokkos::acos(X);
-          Y(17) = Kokkos::fmax(X, Real(0.5_Real));
-          Y(18) = Real(passive(X));
-          Y(19) = castTo<Real>(X * 2);
-          Y(20) = Real(castTo<R8>(X));
-          Y(21) = Kokkos::erfc(X);
-          Y(22) = X * X / (1 + X);
+          Y(0)   = Kokkos::sqrt(X);
+          Y(1)   = Kokkos::exp(X);
+          Y(2)   = Kokkos::log(X);
+          Y(3)   = Kokkos::log10(X);
+          Y(4)   = Kokkos::sin(X);
+          Y(5)   = Kokkos::cos(X);
+          Y(6)   = Kokkos::tanh(X);
+          Y(7)   = Kokkos::erf(X);
+          Y(8)   = Kokkos::pow(X, Real(2.5));
+          Y(9)   = Kokkos::pow(Real(2.5), X);
+          Y(10)  = Kokkos::max(X, Real(0.5_Real));
+          Y(11)  = Kokkos::max(X, Real(0.9_Real));
+          Y(12)  = Kokkos::min(X, Real(0.9_Real));
+          Y(13)  = Kokkos::abs(-X);
+          Y(14)  = Kokkos::atan(X);
+          Y(15)  = Kokkos::asin(X);
+          Y(16)  = Kokkos::acos(X);
+          Y(17)  = Kokkos::fmax(X, Real(0.5_Real));
+          Y(18)  = Real(passive(X));
+          Y(19)  = castTo<Real>(X * 2);
+          Y(20)  = Real(castTo<R8>(X));
+          Y(21)  = Kokkos::erfc(X);
+          Y(22)  = X * X / (1 + X);
        });
 
-   const PassiveReal X  = X0;
-   const PassiveReal Pi = 4.0 * std::atan(1.0);
-   const PassiveReal Expected[NF] = {
-       0.5 / std::sqrt(X),
-       std::exp(X),
-       1.0 / X,
-       1.0 / (X * std::log(10.0)),
-       std::cos(X),
-       -std::sin(X),
-       1.0 - std::tanh(X) * std::tanh(X),
-       2.0 / std::sqrt(Pi) * std::exp(-X * X),
-       2.5 * std::pow(X, 1.5),
-       std::pow(2.5, X) * std::log(2.5),
-       1.0,
-       0.0,
-       1.0,
-       1.0,
-       1.0 / (1.0 + X * X),
-       1.0 / std::sqrt(1.0 - X * X),
-       -1.0 / std::sqrt(1.0 - X * X),
-       1.0,
-       0.0,
-       2.0,
-       0.0,
-       -2.0 / std::sqrt(Pi) * std::exp(-X * X),
-       (2.0 * X * (1.0 + X) - X * X) / ((1.0 + X) * (1.0 + X))};
-   const char *Names[NF] = {"sqrt",     "exp",      "log",      "log10",
-                            "sin",      "cos",      "tanh",     "erf",
-                            "pow(x,c)", "pow(c,x)", "max(x,lo)", "max(x,hi)",
-                            "min(x,hi)", "abs(-x)", "atan",     "asin",
-                            "acos",     "fmax",     "passive",  "castTo<Real>",
-                            "castTo<R8>", "erfc",   "x*x/(1+x)"};
+   const PassiveReal X            = X0;
+   const PassiveReal Pi           = 4.0 * std::atan(1.0);
+   const PassiveReal Expected[NF] = {0.5 / std::sqrt(X),
+                                     std::exp(X),
+                                     1.0 / X,
+                                     1.0 / (X * std::log(10.0)),
+                                     std::cos(X),
+                                     -std::sin(X),
+                                     1.0 - std::tanh(X) * std::tanh(X),
+                                     2.0 / std::sqrt(Pi) * std::exp(-X * X),
+                                     2.5 * std::pow(X, 1.5),
+                                     std::pow(2.5, X) * std::log(2.5),
+                                     1.0,
+                                     0.0,
+                                     1.0,
+                                     1.0,
+                                     1.0 / (1.0 + X * X),
+                                     1.0 / std::sqrt(1.0 - X * X),
+                                     -1.0 / std::sqrt(1.0 - X * X),
+                                     1.0,
+                                     0.0,
+                                     2.0,
+                                     0.0,
+                                     -2.0 / std::sqrt(Pi) * std::exp(-X * X),
+                                     (2.0 * X * (1.0 + X) - X * X) /
+                                         ((1.0 + X) * (1.0 + X))};
+   const char *Names[NF]          = {
+       "sqrt",       "exp",       "log",       "log10",    "sin",
+       "cos",        "tanh",      "erf",       "pow(x,c)", "pow(c,x)",
+       "max(x,lo)",  "max(x,hi)", "min(x,hi)", "abs(-x)",  "atan",
+       "asin",       "acos",      "fmax",      "passive",  "castTo<Real>",
+       "castTo<R8>", "erfc",      "x*x/(1+x)"};
 
    const size_t IY = D.output(Y);
    Err += D.finish("scalar math");
@@ -763,16 +762,15 @@ int testHaloTangents() {
       for (I4 K = 0; K < NK; ++K)
          Ref[ICell * NK + K] = 0.5 * CellH(ICell) + K;
    Err += D.checkAdjoint({Ref}, 1e-14);
-   const HostVec AVal = getFlat(A);
+   const HostVec AVal   = getFlat(A);
    const HostVec &AGrad = D.tangent(IA);
-   I4 LocNBad  = 0;
-   I4 LocNHalo = 0;
+   I4 LocNBad           = 0;
+   I4 LocNHalo          = 0;
    for (I4 ICell = NOwned; ICell < NAll; ++ICell) {
       for (I4 K = 0; K < NK; ++K) {
          ++LocNHalo;
          if (AVal[ICell * NK + K] != CellH(ICell) ||
-             (CheckTangents &&
-              AGrad[ICell * NK + K] != 0.5 * CellH(ICell) + K))
+             (CheckTangents && AGrad[ICell * NK + K] != 0.5 * CellH(ICell) + K))
             ++LocNBad;
       }
    }
@@ -834,7 +832,7 @@ int testGlobalSumTangents() {
    Err += D.checkAdjoint({HostVec{static_cast<PassiveReal>(IDSum)},
                           HostVec{0.5 * NRanks * (NRanks + 1)}},
                          1e-14);
-   const PassiveReal SumGrad = D.tangent(ISum)[0];
+   const PassiveReal SumGrad  = D.tangent(ISum)[0];
    const PassiveReal SSumGrad = D.tangent(ISSum)[0];
    if (Sum.getValue() != static_cast<PassiveReal>(NCells) ||
        (CheckTangents && SumGrad != static_cast<PassiveReal>(IDSum))) {
@@ -1003,7 +1001,7 @@ int testBottomDragCoeff() {
    Tend->ExplicitBottomDrag.Coeff = Coeff;
    computeTendencies(HC, UC, TC);
    const ActiveRange ER = edgeRange();
-   const size_t IU     = D.output(Tend->NormalVelocityTend, &ER);
+   const size_t IU      = D.output(Tend->NormalVelocityTend, &ER);
    Err += D.finish("drag coefficient");
    const HostVec &UG = D.tangent(IU);
 
@@ -1182,10 +1180,10 @@ void stepOnce(HostVec &H, HostVec &U, HostVec &Tr) {
 int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
    int Err = 0;
 
-   auto *Tend      = Tendencies::getDefault();
-   auto *VMix      = VertMix::getInstance();
-   auto *KPP       = KPPMix::getInstance();
-   auto *DefDecomp = Decomp::getDefault();
+   auto *Tend       = Tendencies::getDefault();
+   auto *VMix       = VertMix::getInstance();
+   auto *KPP        = KPPMix::getInstance();
+   auto *DefDecomp  = Decomp::getDefault();
    const auto CellH = DefDecomp->CellIDH;
    const auto EdgeH = DefDecomp->EdgeIDH;
    const std::string Label =
@@ -1226,8 +1224,8 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
 
    // 60 s step: the configured 10 min is unstable for this artificial state
    // (O(1) m/s velocities in 1-3 m layers)
-   auto *Stepper                = TimeStepper::getDefault();
-   const TimeInterval OrigStep  = Stepper->getTimeStep();
+   auto *Stepper               = TimeStepper::getDefault();
+   const TimeInterval OrigStep = Stepper->getTimeStep();
    Stepper->changeTimeStep(TimeInterval(60.0, TimeUnits::Seconds));
 
    // AD: seed the direction
@@ -1244,8 +1242,8 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
    HostVec HAD = D.tangent(IH), UAD = D.tangent(IU), TrAD = D.tangent(ITr);
    // Compare the change made by the step, d(x_new - x_old), which is not
    // dominated by the identity part of the step
-   HAD = axpy(HAD, -1.0, DH);
-   UAD = axpy(UAD, -1.0, DU);
+   HAD  = axpy(HAD, -1.0, DH);
+   UAD  = axpy(UAD, -1.0, DU);
    TrAD = axpy(TrAD, -1.0, DTr);
 
    // Central FD for two step sizes
@@ -1304,13 +1302,13 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
    // Restore the unperturbed state (no tangents) and settings
    setStepState(H0, U0, Tr0);
    Stepper->changeTimeStep(OrigStep);
-   Tend->KPPNonLocalTracerFlux.Enabled   = OrigKPPNonLocal;
-   Tend->VelVertMixTendencyEnable        = OrigVelVM;
-   Tend->TracerVertMixTendencyEnable     = OrigTrVM;
-   VMix->VelVertMixSetup.Enabled         = OrigVelVMSetup;
-   VMix->TracerVertMixSetup.Enabled      = OrigTrVMSetup;
-   VMix->ComputeVertMixConv.Enabled      = OrigConv;
-   VMix->ComputeVertMixShear.Enabled     = OrigShear;
+   Tend->KPPNonLocalTracerFlux.Enabled = OrigKPPNonLocal;
+   Tend->VelVertMixTendencyEnable      = OrigVelVM;
+   Tend->TracerVertMixTendencyEnable   = OrigTrVM;
+   VMix->VelVertMixSetup.Enabled       = OrigVelVMSetup;
+   VMix->TracerVertMixSetup.Enabled    = OrigTrVMSetup;
+   VMix->ComputeVertMixConv.Enabled    = OrigConv;
+   VMix->ComputeVertMixShear.Enabled   = OrigShear;
    if (KPP)
       KPP->Enabled = OrigKPP;
    Tend->ExplicitBottomDrag.Coeff        = OrigCoeff;
@@ -1331,26 +1329,26 @@ int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
 int testMultiStepAdjoint(int NSteps) {
    int Err = 0;
 
-   auto *Tend       = Tendencies::getDefault();
-   auto *VMix       = VertMix::getInstance();
-   auto *KPP        = KPPMix::getInstance();
-   auto *State      = OceanState::getDefault();
-   auto *Stepper    = TimeStepper::getDefault();
-   Clock *StepClock = Stepper->getClock();
-   auto *DefDecomp  = Decomp::getDefault();
+   auto *Tend              = Tendencies::getDefault();
+   auto *VMix              = VertMix::getInstance();
+   auto *KPP               = KPPMix::getInstance();
+   auto *State             = OceanState::getDefault();
+   auto *Stepper           = TimeStepper::getDefault();
+   Clock *StepClock        = Stepper->getClock();
+   auto *DefDecomp         = Decomp::getDefault();
    const std::string Label = std::to_string(NSteps) + " RK4 steps";
 
    // Same smooth configuration as test 6b
-   const bool OrigKPPNonLocal = Tend->KPPNonLocalTracerFlux.Enabled;
-   const bool OrigVelVM       = Tend->VelVertMixTendencyEnable;
-   const bool OrigTrVM        = Tend->TracerVertMixTendencyEnable;
-   const bool OrigVelVMSetup  = VMix->VelVertMixSetup.Enabled;
-   const bool OrigTrVMSetup   = VMix->TracerVertMixSetup.Enabled;
-   const bool OrigConv        = VMix->ComputeVertMixConv.Enabled;
-   const bool OrigShear       = VMix->ComputeVertMixShear.Enabled;
-   const bool OrigKPP         = KPP ? KPP->Enabled : false;
-   const Real OrigCoeff       = Tend->ExplicitBottomDrag.Coeff;
-   const Real OrigVMCoeff     = VMix->VelVertMixSetup.BottomDragCoeff;
+   const bool OrigKPPNonLocal          = Tend->KPPNonLocalTracerFlux.Enabled;
+   const bool OrigVelVM                = Tend->VelVertMixTendencyEnable;
+   const bool OrigTrVM                 = Tend->TracerVertMixTendencyEnable;
+   const bool OrigVelVMSetup           = VMix->VelVertMixSetup.Enabled;
+   const bool OrigTrVMSetup            = VMix->TracerVertMixSetup.Enabled;
+   const bool OrigConv                 = VMix->ComputeVertMixConv.Enabled;
+   const bool OrigShear                = VMix->ComputeVertMixShear.Enabled;
+   const bool OrigKPP                  = KPP ? KPP->Enabled : false;
+   const Real OrigCoeff                = Tend->ExplicitBottomDrag.Coeff;
+   const Real OrigVMCoeff              = VMix->VelVertMixSetup.BottomDragCoeff;
    Tend->KPPNonLocalTracerFlux.Enabled = false;
    Tend->VelVertMixTendencyEnable      = true;
    Tend->TracerVertMixTendencyEnable   = true;
@@ -1365,13 +1363,13 @@ int testMultiStepAdjoint(int NSteps) {
    const TimeInterval OrigStep = Stepper->getTimeStep();
    Stepper->changeTimeStep(TimeInterval(60.0, TimeUnits::Seconds));
 
-   StateArrays S     = getState();
-   const HostVec H0  = getFlat(S.H);
-   const HostVec U0  = getFlat(S.U);
-   const HostVec Tr0 = getFlat(S.Tr);
-   const HostVec DH  = makeDirection(S.H, H0, DefDecomp->CellIDH, 0);
-   const HostVec DU  = makeDirection(S.U, U0, DefDecomp->EdgeIDH, 1);
-   const HostVec DTr = makeDirection(S.Tr, Tr0, DefDecomp->CellIDH, 2);
+   StateArrays S        = getState();
+   const HostVec H0     = getFlat(S.H);
+   const HostVec U0     = getFlat(S.U);
+   const HostVec Tr0    = getFlat(S.Tr);
+   const HostVec DH     = makeDirection(S.H, H0, DefDecomp->CellIDH, 0);
+   const HostVec DU     = makeDirection(S.U, U0, DefDecomp->EdgeIDH, 1);
+   const HostVec DTr    = makeDirection(S.Tr, Tr0, DefDecomp->CellIDH, 2);
    const ActiveRange CR = cellRange(), ER = edgeRange();
    const TimeInstant T0 = StepClock->getCurrentTime();
 
@@ -1407,9 +1405,9 @@ int testMultiStepAdjoint(int NSteps) {
    setStepState(H0, U0, Tr0);
    Stepper->prepareFirstStep(State, Tracers::getAll(0), false);
    for (int N = 0; N < NSteps; ++N) {
-      StateArrays L = levelArrays(0);
-      Saved[N]      = {getFlat(L.H), getFlat(L.U), getFlat(L.Tr)};
-      Times[N]      = StepClock->getCurrentTime();
+      StateArrays L    = levelArrays(0);
+      Saved[N]         = {getFlat(L.H), getFlat(L.U), getFlat(L.Tr)};
+      Times[N]         = StepClock->getCurrentTime();
       TimeInstant Time = Times[N];
       Stepper->doStep(State, Time);
    }
@@ -1420,9 +1418,9 @@ int testMultiStepAdjoint(int NSteps) {
    std::array<HostVec, 3> Lambda;
    const ActiveRange *Ranges[3] = {&CR, &ER, &CR};
    {
-      StateArrays L = levelArrays(0);
+      StateArrays L         = levelArrays(0);
       const size_t Sizes[3] = {L.H.span(), L.U.span(), L.Tr.span()};
-      const int Ranks[3]     = {2, 2, 3};
+      const int Ranks[3]    = {2, 2, 3};
       for (int K = 0; K < 3; ++K) {
          Lambda[K].assign(Sizes[K], 0.0);
          for (size_t I = 0; I < Sizes[K]; ++I) {
@@ -1485,21 +1483,21 @@ int testMultiStepAdjoint(int NSteps) {
       for (int K = 0; K < 3; ++K) {
          for (size_t I = 0; I < Lambda[K].size(); ++I) {
             const PassiveReal A1 = Tape.gradient(InIds[1][K][I]);
-            MaxLevel1Adj = std::max(MaxLevel1Adj, std::abs(A1));
-            Lambda[K][I] = Tape.gradient(InIds[0][K][I]) + A1;
+            MaxLevel1Adj         = std::max(MaxLevel1Adj, std::abs(A1));
+            Lambda[K][I]         = Tape.gradient(InIds[0][K][I]) + A1;
          }
       }
    }
    Tape.reset();
 
-   PassiveReal Loc = 0;
+   PassiveReal Loc        = 0;
    const HostVec *Dirs[3] = {&DH, &DU, &DTr};
    for (int K = 0; K < 3; ++K)
       for (size_t I = 0; I < Lambda[K].size(); ++I)
          Loc += (*Dirs[K])[I] * Lambda[K][I];
    PassiveReal Ckpt = 0;
    MPI_Allreduce(&Loc, &Ckpt, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
-   const PassiveReal MaxL1 = globalMax(MaxLevel1Adj);
+   const PassiveReal MaxL1   = globalMax(MaxLevel1Adj);
    const PassiveReal OneTape = D.adjointDot();
    const PassiveReal Rel =
        std::abs(Ckpt - OneTape) / std::max(std::abs(OneTape), 1e-300);
@@ -1522,13 +1520,13 @@ int testMultiStepAdjoint(int NSteps) {
    StepClock->setCurrentTime(T0);
    setStepState(H0, U0, Tr0);
    Stepper->changeTimeStep(OrigStep);
-   Tend->KPPNonLocalTracerFlux.Enabled   = OrigKPPNonLocal;
-   Tend->VelVertMixTendencyEnable        = OrigVelVM;
-   Tend->TracerVertMixTendencyEnable     = OrigTrVM;
-   VMix->VelVertMixSetup.Enabled         = OrigVelVMSetup;
-   VMix->TracerVertMixSetup.Enabled      = OrigTrVMSetup;
-   VMix->ComputeVertMixConv.Enabled      = OrigConv;
-   VMix->ComputeVertMixShear.Enabled     = OrigShear;
+   Tend->KPPNonLocalTracerFlux.Enabled = OrigKPPNonLocal;
+   Tend->VelVertMixTendencyEnable      = OrigVelVM;
+   Tend->TracerVertMixTendencyEnable   = OrigTrVM;
+   VMix->VelVertMixSetup.Enabled       = OrigVelVMSetup;
+   VMix->TracerVertMixSetup.Enabled    = OrigTrVMSetup;
+   VMix->ComputeVertMixConv.Enabled    = OrigConv;
+   VMix->ComputeVertMixShear.Enabled   = OrigShear;
    if (KPP)
       KPP->Enabled = OrigKPP;
    Tend->ExplicitBottomDrag.Coeff        = OrigCoeff;

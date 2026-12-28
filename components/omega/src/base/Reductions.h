@@ -645,8 +645,7 @@ inline Real globalSum(const Real &Val, ///< [in] local scalar value to be summed
 ) {
    Real LocalSum  = Val;
    Real GlobalSum = 0.0;
-   AMPI_Allreduce(&LocalSum, &GlobalSum, 1, mpiTypes->MPI_TYPE, AMPI_SUM,
-                  Comm);
+   AMPI_Allreduce(&LocalSum, &GlobalSum, 1, mpiTypes->MPI_TYPE, AMPI_SUM, Comm);
    return GlobalSum;
 }
 
@@ -683,8 +682,8 @@ globalSum(const Kokkos::View<T, ML, MS> Array, ///< [in] array to be summed
       }
    }
    Real GlobalSum = 0.0;
-   int Err = AMPI_Allreduce(&LocalSum, &GlobalSum, 1, mpiTypes->MPI_TYPE,
-                            AMPI_SUM, Comm);
+   int Err        = AMPI_Allreduce(&LocalSum, &GlobalSum, 1, mpiTypes->MPI_TYPE,
+                                   AMPI_SUM, Comm);
    if (Err != MPI_SUCCESS)
       ABORT_ERROR("globalSum (Real Array): Error in MPI_Allreduce");
    return GlobalSum;
@@ -2738,9 +2737,10 @@ auto passiveCopy(const Kokkos::View<T, ML, MS> &A) {
    return P;
 }
 
-#define OMEGA_REAL_VIEW_ENABLE(T, ML, MS)                                     \
-   std::enable_if_t<                                                          \
-       std::is_same_v<Real, typename Kokkos::View<T, ML, MS>::value_type>, Real>
+#define OMEGA_REAL_VIEW_ENABLE(T, ML, MS)                                  \
+   std::enable_if_t<                                                       \
+       std::is_same_v<Real, typename Kokkos::View<T, ML, MS>::value_type>, \
+       Real>
 
 template <typename T, typename ML, typename MS>
 OMEGA_REAL_VIEW_ENABLE(T, ML, MS)

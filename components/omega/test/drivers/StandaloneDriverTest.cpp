@@ -30,7 +30,7 @@ int main(int argc, char *argv[]) {
 
    AMPI_Init(&argc, &argv); // initialize MPI
    mpiTypes = new MpiTypes();
-   Kokkos::initialize();   // initialize Kokkos
+   Kokkos::initialize(); // initialize Kokkos
    Pacer::initialize(MPI_COMM_WORLD);
    Pacer::setPrefix("Omega:");
 

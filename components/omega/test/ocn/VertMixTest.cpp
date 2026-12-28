@@ -1122,7 +1122,7 @@ void testInteriorSnapshotForMatchBoth() {
    // merged VertDiff/VertVisc.
    deepCopy(BruntVaisalaFreqSqCell, -1.0_Real);
 
-   constexpr ConstReal TestConvDiff              = 2.0_Real;
+   constexpr ConstReal TestConvDiff         = 2.0_Real;
    TestVertMix->ComputeVertMixConv.Enabled  = true;
    TestVertMix->ComputeVertMixConv.ConvDiff = TestConvDiff;
    TestVertMix->ComputeVertMixShear.Enabled = true;
@@ -1197,9 +1197,10 @@ void testInteriorSnapshotForMatchBoth() {
 const std::string ImplicitStateName = "VertMixImplicitTest";
 
 /// Test input values for the implicit vertical mixing tests
-constexpr ConstReal ImplicitNV     = 0.3;    // Normal velocity scale in m/s
-constexpr ConstReal ImplicitDrag   = 1.0e-3; // Bottom drag coefficient
-constexpr ConstReal ImplicitViscSc = 1.0e-3; // Vertical viscosity scale in m^2/s
+constexpr ConstReal ImplicitNV   = 0.3;    // Normal velocity scale in m/s
+constexpr ConstReal ImplicitDrag = 1.0e-3; // Bottom drag coefficient
+constexpr ConstReal ImplicitViscSc =
+    1.0e-3; // Vertical viscosity scale in m^2/s
 
 /// Relative tolerance for comparing implicit solve results with expected
 /// values, which differ only by round-off

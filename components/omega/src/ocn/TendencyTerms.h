@@ -941,11 +941,11 @@ class TracerHorzAdvOnCell {
          const PassiveReal Tol = FCTDerivOpt.Tol;
          parallelForInner(
              Team, Range(KMin, KMax), INNER_LAMBDA(int K) {
-                const Real Hi         = TracerMax(ICell, K);
-                const Real Lo         = TracerMin(ICell, K);
+                const Real Hi          = TracerMax(ICell, K);
+                const Real Lo          = TracerMin(ICell, K);
                 const PassiveReal TauH = Tol * Kokkos::abs(passive(Hi));
                 const PassiveReal TauL = Tol * Kokkos::abs(passive(Lo));
-                const Real T          = TracerCur(ICell, K);
+                const Real T           = TracerCur(ICell, K);
                 Real SumH = 0, SumL = 0;
                 I4 NumH = 0, NumL = 0;
                 if (FCTDeriv::tied(T, Hi, TauH)) {
@@ -1108,7 +1108,7 @@ class TracerHorzAdvOnCell {
                 // Band/Frozen: same values, derivative rule of the factor
                 const PassiveReal Scale =
                     FCTDeriv::scale(TracerMax(ICell, K), TracerMin(ICell, K));
-                FlxIn(ICell, K)  = FCTDeriv::limit(
+                FlxIn(ICell, K) = FCTDeriv::limit(
                     ScaleFactorIn, TracerMax(ICell, K) - TracerUpwindNew,
                     TracerMaxNew - TracerUpwindNew + Eps, Scale,
                     FCTDerivOpt.Mode, FCTDerivOpt.Tol);

@@ -242,8 +242,7 @@ template <typename ArrayT> class CoordinateBinningOp : public AnalysisOperator {
              Real CoordVal = static_cast<Real>(CoordData(i));
 
              // Compute bin index: floor((coord - minBin) / binWidth)
-             I4 BinIdx =
-                 castTo<I4>((CoordVal - LocalMinBin) / LocalBinWidth);
+             I4 BinIdx = castTo<I4>((CoordVal - LocalMinBin) / LocalBinWidth);
 
              // Clamp to valid range [0, NumBins-1]
              if (BinIdx < 0) {

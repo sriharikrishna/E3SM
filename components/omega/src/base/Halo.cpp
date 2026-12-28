@@ -684,8 +684,9 @@ void Halo::startReceives(const bool UseDevBuffer) {
          IErr[INghbr] =
              // Tag 0 as in startSends (not MPI_ANY_TAG): the reverse-mode
              // MeDiPack sends adjoints back with the receive's tag
-             AMPI_Irecv(static_cast<HaloBufReal *>(DataPtr), BufferSize, haloBufMPIType(), LocNeighbor.TaskID,
-                       0, MyComm, &LocNeighbor.RReq);
+             AMPI_Irecv(static_cast<HaloBufReal *>(DataPtr), BufferSize,
+                        haloBufMPIType(), LocNeighbor.TaskID, 0, MyComm,
+                        &LocNeighbor.RReq);
          if (IErr[INghbr] != 0)
             RecvErr += Error(ErrorCode::Fail,
                              "Halo::startReceives: "
@@ -745,9 +746,9 @@ void Halo::startSends(const bool UseDevBuffer) {
             DataPtr = LocNeighbor.SendBufferH.data();
          }
 
-         IErr[INghbr] =
-             AMPI_Isend(static_cast<HaloBufReal *>(DataPtr), BufferSize, haloBufMPIType(), LocNeighbor.TaskID, 0,
-                       MyComm, &LocNeighbor.SReq);
+         IErr[INghbr] = AMPI_Isend(
+             static_cast<HaloBufReal *>(DataPtr), BufferSize, haloBufMPIType(),
+             LocNeighbor.TaskID, 0, MyComm, &LocNeighbor.SReq);
          if (IErr[INghbr] != 0)
             SendErr += Error(ErrorCode::Fail,
                              "Halo::startSends: "

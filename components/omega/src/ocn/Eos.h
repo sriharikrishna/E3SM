@@ -56,7 +56,8 @@ class Teos10Eos {
    /// with P the relative pressure in Pa. These are shared by the specific
    /// volume and by its derivatives, so that both are evaluated at exactly
    /// the same normalized state.
-   static constexpr ConstReal SaNorm = 40.0 * SS0 / 35.0; ///< salinity scale (g/kg)
+   static constexpr ConstReal SaNorm =
+       40.0 * SS0 / 35.0;                      ///< salinity scale (g/kg)
    static constexpr ConstReal CtNorm = 40.0;   ///< temperature scale (degC)
    static constexpr ConstReal DeltaS = 24.0;   ///< salinity offset (g/kg)
    static constexpr ConstReal PNorm  = 1.0e-4; ///< pressure scale (1/dbar)
@@ -2456,7 +2457,7 @@ class Eos {
          // degC/PSU with absolute-to-practical salinity conversion (g/kg ->
          // PSU).
          constexpr ConstReal Coeff = -0.054_Real;
-         const Real SaPos     = Math::max(Sa, 0.0_Real);
+         const Real SaPos          = Math::max(Sa, 0.0_Real);
          return Coeff * SaPos / Psu2Gpkg;
       }
       // ConstantEos: constant approximate ocean freezing point (degC)

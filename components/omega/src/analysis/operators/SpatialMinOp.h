@@ -161,13 +161,13 @@ template <typename ArrayT> class SpatialMinOp : public AnalysisOperator {
          // For 1D arrays, use horizontal-only mask (k=0 column of 2D mask)
          // Copy to contiguous 1D array to avoid LayoutStride incompatibility
          if (Mask1D.size() == 0)
-            Mask1D = Array1D_t<PassiveType_t<Real>>("Mask1D", MaskArray.extent(0));
+            Mask1D =
+                Array1D_t<PassiveType_t<Real>>("Mask1D", MaskArray.extent(0));
 
          auto LocalMaskArray = MaskArray;
          auto LocalMask1D    = Mask1D;
          parallelFor(
-             {static_cast<I4>(MaskArray.extent(0))},
-             KOKKOS_LAMBDA(int I) {
+             {static_cast<I4>(MaskArray.extent(0))}, KOKKOS_LAMBDA(int I) {
                 LocalMask1D(I) = passive(LocalMaskArray(I, 0));
              });
 
@@ -176,8 +176,7 @@ template <typename ArrayT> class SpatialMinOp : public AnalysisOperator {
          // For 2D+ arrays, use full 2D mask
          // The mask is a 0/1 weight: use a passive copy under CoDiPack
 #ifdef USE_CODIPACK
-         Array2D_t<PassiveReal> PassiveMask("PassiveMask",
-                                            MaskArray.extent(0),
+         Array2D_t<PassiveReal> PassiveMask("PassiveMask", MaskArray.extent(0),
                                             MaskArray.extent(1));
          auto LocalMaskArray = MaskArray;
          parallelFor(

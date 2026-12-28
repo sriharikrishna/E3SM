@@ -1,6 +1,7 @@
 #ifndef OMEGA_FCTDERIVATIVE_H
 #define OMEGA_FCTDERIVATIVE_H
-//===-- ocn/FCTDerivative.h - derivative rules of the FCT limiters -*- C++ -*-===//
+//===-- ocn/FCTDerivative.h - derivative rules of the FCT limiters -*- C++
+//-*-===//
 //
 /// \file
 /// \brief Optional derivative rules of the FCT limiters (AD builds only)
@@ -41,7 +42,7 @@ enum Mode : int { Stock = 0, Band = 1, Frozen = 2 };
 
 /// The option: mode and tolerance
 struct Option {
-   int Mode       = Stock;
+   int Mode        = Stock;
    PassiveReal Tol = 1.e-9;
 };
 
@@ -74,11 +75,11 @@ KOKKOS_INLINE_FUNCTION Real limit(const Real &S, const Real &Num,
       return V;
    if (M == Frozen)
       return Math::constant(V);
-   const PassiveReal Tau = Tol * Scale + TinyTau;
+   const PassiveReal Tau  = Tol * Scale + TinyTau;
    const PassiveReal NumP = passive(Num);
    const PassiveReal D    = Kokkos::min(NumP, passive(Den) - NumP);
-   const PassiveReal W =
-       Kokkos::min(PassiveReal(1), Kokkos::max(PassiveReal(0), (D - Tau) / Tau));
+   const PassiveReal W    = Kokkos::min(
+       PassiveReal(1), Kokkos::max(PassiveReal(0), (D - Tau) / Tau));
    if (W >= 1)
       return V;
    // value: V + W * 0 = V (V >= 0); derivative: W dV
@@ -154,9 +155,8 @@ KOKKOS_INLINE_FUNCTION bool tied(const Real &C, const Real &X,
 
 /// Bound X (the max or min of the candidates C0, C1 and, if Has2, C2) with
 /// the derivative of the mean of the candidates within Tol |X| of it
-KOKKOS_INLINE_FUNCTION Real bound(const Real &X, const Real &C0,
-                                  const Real &C1, const Real &C2, bool Has2,
-                                  PassiveReal Tol) {
+KOKKOS_INLINE_FUNCTION Real bound(const Real &X, const Real &C0, const Real &C1,
+                                  const Real &C2, bool Has2, PassiveReal Tol) {
    const PassiveReal Tau = Tol * Kokkos::abs(passive(X));
    Real Sum              = 0;
    I4 Num                = 0;

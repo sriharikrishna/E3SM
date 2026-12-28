@@ -880,10 +880,9 @@ void TimeStepper::prescribeVelocity(OceanState *DstState, int DstTimeLevel,
                                            Math::cos(Pi * TSim / Tau) +
                                        2.0 * Pi * Math::cos(LatE));
              const R8 v = (10.0 / Tau) * Math::sin(2.0 * lon_p) *
-                          Math::cos(LatE) *
-                          Math::cos(Pi * TSim / Tau);
-             const R8 normalVel = REarth * (u * Math::cos(AngE) +
-                                            v * Math::sin(AngE));
+                          Math::cos(LatE) * Math::cos(Pi * TSim / Tau);
+             const R8 normalVel =
+                 REarth * (u * Math::cos(AngE) + v * Math::sin(AngE));
 
              parallelForInner(
                  Team, KRange, INNER_LAMBDA(int KChunk) {
@@ -924,16 +923,16 @@ void TimeStepper::prescribeVelocity(OceanState *DstState, int DstTimeLevel,
 
              const R8 lon_p = LonE - 2.0 * Pi * TSim / Tau;
              const R8 u =
-                 (1.0 / Tau) * (-5.0 * Math::pow(Math::sin(lon_p / 2), 2) *
-                                    Math::sin(2.0 * LatE) *
-                                    Math::pow(Math::cos(LatE), 2) *
-                                    Math::cos(Pi * TSim / Tau) +
-                                2.0 * Pi * Math::cos(LatE));
-             const R8 v         = ((2.5 / Tau) * Math::sin(lon_p) *
-                                   Math::pow(Math::cos(LatE), 3) *
-                                   Math::cos(Pi * TSim / Tau));
-             const R8 normalVel = REarth * (u * Math::cos(AngE) +
-                                            v * Math::sin(AngE));
+                 (1.0 / Tau) *
+                 (-5.0 * Math::pow(Math::sin(lon_p / 2), 2) *
+                      Math::sin(2.0 * LatE) * Math::pow(Math::cos(LatE), 2) *
+                      Math::cos(Pi * TSim / Tau) +
+                  2.0 * Pi * Math::cos(LatE));
+             const R8 v =
+                 ((2.5 / Tau) * Math::sin(lon_p) *
+                  Math::pow(Math::cos(LatE), 3) * Math::cos(Pi * TSim / Tau));
+             const R8 normalVel =
+                 REarth * (u * Math::cos(AngE) + v * Math::sin(AngE));
 
              parallelForInner(
                  Team, KRange, INNER_LAMBDA(int KChunk) {

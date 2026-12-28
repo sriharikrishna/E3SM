@@ -79,13 +79,13 @@ const Real RTol = 1e-10; // Relative tolerance for isApprox checks
 /// is where the normalized salinity is smallest and the salinity derivative
 /// worst conditioned, and the full pressure range because the reference
 /// profile supplies almost all of the pressure derivative.
-constexpr int NSaTest      = 6;
-constexpr int NCtTest      = 6;
-constexpr int NPTest       = 6;
+constexpr int NSaTest           = 6;
+constexpr int NCtTest           = 6;
+constexpr int NPTest            = 6;
 const ConstReal SaTest[NSaTest] = {0.0, 5.0, 20.0, 30.0, 35.0, 38.5}; // g/kg
 const ConstReal CtTest[NCtTest] = {-2.0, 0.0, 4.0, 10.0, 25.0, 35.0}; // degC
 const ConstReal PTest[NPTest]   = {0.0,   1.0e6, 1.0e7,
-                              4.0e7, 8.0e7, 1.0e8}; // Pa (0 to 10000 dbar)
+                                   4.0e7, 8.0e7, 1.0e8}; // Pa (0 to 10000 dbar)
 
 /// Relative tolerance for the specific volume derivative checks against the
 /// GSW-C library. Omega and GSW-C evaluate the same polynomial in different
@@ -1178,8 +1178,8 @@ void testNegativeSalinityTeos10() {
    TestEos->EosChoice = EosType::Teos10Eos;
    Teos10Eos Teos(VertCoord::getDefault());
 
-   constexpr ConstReal PPa        = 5.0e6; // pressure in Pa (500 dbar)
-   constexpr ConstReal Pt         = 10.0;
+   constexpr ConstReal PPa   = 5.0e6; // pressure in Pa (500 dbar)
+   constexpr ConstReal Pt    = 10.0;
    const Real PtFromCtAtZero = TestEos->calcPtFromCt(0.0_Real, Ct);
    const Real CtFromPtAtZero = TestEos->calcCtFromPt(0.0_Real, Pt);
    const Real CtFreezingAtZero =
@@ -1232,23 +1232,23 @@ void testNegativeSalinityTeos10() {
 void testSalinityConversion() {
    const Real SalRTol = 1e-12;
 
-   constexpr int NSaConv          = 4;
+   constexpr int NSaConv               = 4;
    const ConstReal SaConvTest[NSaConv] = {5.0, 20.0, 35.0, 40.0}; // g/kg
-   constexpr int NPoints          = 8;
+   constexpr int NPoints               = 8;
    // The last point lies just past the North Pole, as a pole cell's latitude
    // can in single precision
-   const ConstReal LonDegTest[NPoints]   = {19.0,  36.0, -150.0, 210.0,
-                                       -30.0, 0.0,  180.0,  0.0};
-   const ConstReal LatDegTest[NPoints]   = {58.0,  41.5, 30.0,  30.0,
-                                       -60.0, 0.0,  -87.0, 90.0000036};
-   const bool InBalticTest[NPoints] = {true,  false, false, false,
-                                       false, false, false, false};
+   const ConstReal LonDegTest[NPoints] = {19.0,  36.0, -150.0, 210.0,
+                                          -30.0, 0.0,  180.0,  0.0};
+   const ConstReal LatDegTest[NPoints] = {58.0,  41.5, 30.0,  30.0,
+                                          -60.0, 0.0,  -87.0, 90.0000036};
+   const bool InBalticTest[NPoints]    = {true,  false, false, false,
+                                          false, false, false, false};
 
    for (int IPt = 0; IPt < NPoints; ++IPt) {
       const ConstReal LonDeg = LonDegTest[IPt];
       const ConstReal LatDeg = LatDegTest[IPt];
-      const ConstReal GswLat = std::clamp(
-          LatDeg, SalinityConversion::MinLatDeg, SalinityConversion::MaxLatDeg);
+      const ConstReal GswLat = std::clamp(LatDeg, SalinityConversion::MinLatDeg,
+                                          SalinityConversion::MaxLatDeg);
 
       if (InBalticTest[IPt] !=
           (gsw_sp_from_sa_baltic(35.0, LonDeg, GswLat) < GSW_ERROR_LIMIT)) {
@@ -1272,7 +1272,7 @@ void testSalinityConversion() {
          }
          const Real SaExpected =
              gsw_sa_from_sp(passive(SpVal), 0.0, LonDeg, GswLat);
-         const Real SaBack     = (SpVal - Offset) / Slope;
+         const Real SaBack = (SpVal - Offset) / Slope;
          if (!Math::isApprox(SaBack, SaExpected, SalRTol)) {
             ABORT_ERROR("testSalinityConversion: Sa FAIL at ({}, {}) and "
                         "Sp={}, expected {}, got {}",
@@ -1282,10 +1282,10 @@ void testSalinityConversion() {
    }
 
    // Device conversion over the mesh, against GSW-C on the host
-   const auto *Mesh = HorzMesh::getDefault();
-   const I4 NCells  = Mesh->NCellsOwned;
+   const auto *Mesh      = HorzMesh::getDefault();
+   const I4 NCells       = Mesh->NCellsOwned;
    const ConstReal SaVal = 35.0;
-   Eos *TestEos     = Eos::getInstance();
+   Eos *TestEos          = Eos::getInstance();
    OMEGA_SCOPE(SalCnv, TestEos->SalinityConv);
 
    Array1DReal SpArray("SpArray", NCells);
@@ -1303,10 +1303,9 @@ void testSalinityConversion() {
       Real SpExpected = SaVal / Psu2Gpkg;
       if (Mesh->OnSphere) {
          const PassiveReal LonDeg = passive(Mesh->LonCellH(ICell)) * Rad2Deg;
-         const PassiveReal LatDeg =
-             std::clamp(passive(Mesh->LatCellH(ICell)) * Rad2Deg,
-                        SalinityConversion::MinLatDeg,
-                        SalinityConversion::MaxLatDeg);
+         const PassiveReal LatDeg = std::clamp(
+             passive(Mesh->LatCellH(ICell)) * Rad2Deg,
+             SalinityConversion::MinLatDeg, SalinityConversion::MaxLatDeg);
          SpExpected = gsw_sp_from_sa(SaVal, 0.0, LonDeg, LatDeg);
       }
       if (!Math::isApprox(SpArrayH(ICell), SpExpected, SalRTol) ||

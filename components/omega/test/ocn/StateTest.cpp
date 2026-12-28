@@ -271,7 +271,7 @@ int main(int argc, char *argv[]) {
 #else
             R8
 #endif
-              val = PseudoThickHDef(Cell, Layer);
+                val = PseudoThickHDef(Cell, Layer);
             if (val != 0.0)
                ++Count1;                     // check for all-zero array
             if (val < 0.0 and val > 300.0) { // out of range

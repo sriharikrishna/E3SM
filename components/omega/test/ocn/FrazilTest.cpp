@@ -383,8 +383,8 @@ void testFixedPropertyFrazilFormationWarm() {
    Real TTend = 0.0_Real;
    Real STend = 0.0_Real;
 
-   Real CtFreezing =
-       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureIn * Pa2Db), 0.0);
+   Real CtFreezing = gsw_ct_freezing_poly(passive(AbsSalinityIn),
+                                          passive(PressureIn * Pa2Db), 0.0);
 
    ComputeFrazilFormation(AbsSalinityIn, ConservTempIn, PressureIn,
                           PseudoThicknessIn, AccMIce, AccMSalt, AccEIce, HTend,
@@ -462,8 +462,8 @@ void testFixedPropertyFrazilFormationCold() {
    Real TTend = 0.0_Real;
    Real STend = 0.0_Real;
 
-   Real CtFreezing =
-       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureIn * Pa2Db), 0.0);
+   Real CtFreezing = gsw_ct_freezing_poly(passive(AbsSalinityIn),
+                                          passive(PressureIn * Pa2Db), 0.0);
 
    ComputeFrazilFormation(AbsSalinityIn, ConservTempIn, PressureIn,
                           PseudoThicknessIn, AccMIce, AccMSalt, AccEIce, HTend,
@@ -531,8 +531,8 @@ void testFixedPropertyFrazilFormationMassLimit() {
    Real TTend = 0.0_Real;
    Real STend = 0.0_Real;
 
-   Real CtFreezing =
-       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureIn * Pa2Db), 0.0);
+   Real CtFreezing = gsw_ct_freezing_poly(passive(AbsSalinityIn),
+                                          passive(PressureIn * Pa2Db), 0.0);
 
    ComputeFrazilFormation(AbsSalinityIn, ConservTempIn, PressureIn,
                           PseudoThicknessIn, AccMIce, AccMSalt, AccEIce, HTend,
@@ -572,16 +572,16 @@ void testFrazilMeltMassLimit() {
    const Real AccELiq0  = -10000.0_Real;
    const Real AccEIce0  = -100000.0_Real;
 
-   Real AccMIce  = AccMIce0;
-   Real AccMLiq  = AccMLiq0;
-   Real AccMSalt = AccMSalt0;
-   Real AccELiq  = AccELiq0;
-   Real AccEIce  = AccEIce0;
-   Real HTend    = 0.0_Real;
-   Real TTend    = 0.0_Real;
-   Real STend    = 0.0_Real;
-   Real CtFreezing =
-       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureIn * Pa2Db), 0.0);
+   Real AccMIce    = AccMIce0;
+   Real AccMLiq    = AccMLiq0;
+   Real AccMSalt   = AccMSalt0;
+   Real AccELiq    = AccELiq0;
+   Real AccEIce    = AccEIce0;
+   Real HTend      = 0.0_Real;
+   Real TTend      = 0.0_Real;
+   Real STend      = 0.0_Real;
+   Real CtFreezing = gsw_ct_freezing_poly(passive(AbsSalinityIn),
+                                          passive(PressureIn * Pa2Db), 0.0);
 
    ComputeFrazilMelt(AbsSalinityIn, ConservTempIn, PressureIn,
                      PseudoThicknessIn, AccMIce, AccMLiq, AccMSalt, AccELiq,
@@ -628,7 +628,7 @@ void testFrazilMeltMassLimit() {
 
 // Compare device melt tendencies and reservoirs with GSW near freezing.
 void testFrazilMeltNearFreezing() {
-   constexpr int N         = 4;
+   constexpr int N              = 4;
    const ConstReal Sa           = 35.0_Real;
    const ConstReal Pressure     = 1.0e6_Real;
    const ConstReal Thickness    = 1.0_Real;
@@ -638,10 +638,10 @@ void testFrazilMeltNearFreezing() {
    const ConstReal Salt         = 1.0_Real;
    const ConstReal LiquidEnergy = -200.0_Real;
    const ConstReal IceEnergy    = Ice * gsw_pot_enthalpy_from_pt_ice_poly(-2.0);
-   const double Pdbar      = static_cast<double>(Pressure * Pa2Db);
-   const Real CtFreeze     = gsw_ct_freezing_poly(Sa, Pdbar, 0.0);
-   const Real CtExact      = gsw_ct_freezing(Sa, Pdbar, 0.0);
-   const Real Offsets[N]   = {1e-8_Real, 1e-4_Real, 1e-3_Real, 0.5_Real};
+   const double Pdbar           = static_cast<double>(Pressure * Pa2Db);
+   const Real CtFreeze          = gsw_ct_freezing_poly(Sa, Pdbar, 0.0);
+   const Real CtExact           = gsw_ct_freezing(Sa, Pdbar, 0.0);
+   const Real Offsets[N]        = {1e-8_Real, 1e-4_Real, 1e-3_Real, 0.5_Real};
    Array1DReal Temperatures("FrazilNearFreezingTemperature", N);
    HostArray1DReal TemperaturesHost("FrazilNearFreezingTemperature", N);
    for (int I = 0; I < N; ++I)
@@ -672,10 +672,10 @@ void testFrazilMeltNearFreezing() {
           Results(I, 6) = TTend;
           Results(I, 7) = STend;
        });
-   auto ResultsHost       = createHostMirrorCopy(Results);
+   auto ResultsHost            = createHostMirrorCopy(Results);
    const ConstReal IceFraction = Ice / (Thickness + Ice);
-   const double PtIce     = gsw_pt_from_pot_enthalpy_ice_poly(IceEnergy / Ice);
-   const double TIce      = gsw_t_from_pt0_ice(PtIce, Pdbar);
+   const double PtIce = gsw_pt_from_pot_enthalpy_ice_poly(IceEnergy / Ice);
+   const double TIce  = gsw_t_from_pt0_ice(PtIce, Pdbar);
    const double Tol =
        std::max(1e-9, 32.0 * std::numeric_limits<PassiveReal>::epsilon());
    for (int I = 0; I < N; ++I) {
@@ -730,14 +730,14 @@ void testFixedPropertyFrazilMeltMassLimit() {
    const Real SumSalt0   = 2.0_Real;
    const Real SumEnergy0 = -100000.0_Real;
 
-   Real SumIce    = SumIce0;
-   Real SumSalt   = SumSalt0;
-   Real SumEnergy = SumEnergy0;
-   Real HTend     = 0.0_Real;
-   Real TTend     = 0.0_Real;
-   Real STend     = 0.0_Real;
-   Real CtFreezing =
-       gsw_ct_freezing_poly(passive(AbsSalinityIn), passive(PressureIn * Pa2Db), 0.0);
+   Real SumIce     = SumIce0;
+   Real SumSalt    = SumSalt0;
+   Real SumEnergy  = SumEnergy0;
+   Real HTend      = 0.0_Real;
+   Real TTend      = 0.0_Real;
+   Real STend      = 0.0_Real;
+   Real CtFreezing = gsw_ct_freezing_poly(passive(AbsSalinityIn),
+                                          passive(PressureIn * Pa2Db), 0.0);
 
    ComputeFrazilMelt(AbsSalinityIn, ConservTempIn, PressureIn,
                      PseudoThicknessIn, SumIce, SumSalt, SumEnergy, HTend,

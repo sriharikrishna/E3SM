@@ -143,7 +143,7 @@ class Config {
    /// Retrieves an 8-byte real value from the Config based on name
    /// Returns a non-zero error code if the variable does not exist
    Error get(const std::string &VarName, ///< [in] name of variable to get
-             Real &Value                   ///< [out] value of the variable
+             Real &Value                 ///< [out] value of the variable
    );
 #endif
 
@@ -187,7 +187,7 @@ class Config {
    /// Retrieves a vector of CoDiPack Real values from the Config by name
    /// Returns a non-zero error code if the variable does not exist
    Error get(const std::string &VarName, ///< [in] name of vector to get
-             std::vector<Real> &Values     ///< [out] vector of values to retrieve
+             std::vector<Real> &Values   ///< [out] vector of values to retrieve
    );
 #endif
 
