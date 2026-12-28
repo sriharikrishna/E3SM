@@ -76,13 +76,18 @@ reverse sweep gives the gradient of every loss, and one tangent run per
 control gives every loss's directional derivative. Each (loss, control) pair
 gets a Taylor remainder test, |J(e) - J0 - e g.d|, judged against a noise
 estimate from very small steps, with these verdicts:
-- `slope`: the remainder falls like e^2 over three consecutive steps;
+- `slope`: the remainder falls like e^2 over three consecutive steps, and e g.d
+  exceeds the remainder at some step;
 - `fd`: the finite difference agrees to 1e-6;
 - `noise`: every remainder is at the round-off of J;
 - `central`: central differences agree (fallback);
 - `fail`;
-- `insensitive` or `switched`: not testable. `switched` means fewer than
-  three steps leave the logged switches unchanged.
+- `insensitive`, `switched` or `unresolved`: not testable. `switched` means
+  fewer than three steps leave the logged switches unchanged. `unresolved`
+  means the remainder falls like e^2 but is larger than e g.d at every step
+  (and central differences, where used, do not agree): J is dominated by its
+  quadratic term, for example SshSquared when ssh is at round-off, and the
+  test cannot tell g.d from 0.
 
 The task family selects the losses, controls and directions:
 
@@ -132,6 +137,11 @@ Limitations:
 - one direction per control, shared by all losses, unless `DirPerLoss`;
 - forcing controls are the fields above, constant in time (Omega reads the
   forcing once, at initialization);
+- no FCT switch log in the ThreeD family: over all tracers of a 3-D domain
+  the horizontal-FCT log changes at every step size, down to 1e-9, so every
+  test would be `switched`. With FCT on, the initial-state derivatives of a
+  ThreeD task can therefore depend on round-off in the base state (for
+  example, differ between CPU and GPU) without being flagged;
 - no vertical-FCT switch log;
 - `NSteps` is the same for every task.
 

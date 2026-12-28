@@ -1649,7 +1649,11 @@ taylorCheck(PassiveReal J0, PassiveReal Gd, const std::vector<PassiveReal> &Eps,
    for (size_t I = 0; I < NE; ++I)
       if (!Sw[I])
          V.FdRel = std::min(V.FdRel, Rem[I] / std::abs(Eps[I] * Gd));
-   if (!std::isnan(V.Slope) && std::abs(V.Slope - Slope) <= Tol) {
+   // A remainder quadratic in e has slope 2 whatever g is: the slope tests g
+   // only if e g exceeds the remainder at some step (FdRel < 1)
+   const bool Quadratic =
+       !std::isnan(V.Slope) && std::abs(V.Slope - Slope) <= Tol;
+   if (Quadratic && V.FdRel < 1) {
       V.Status = "slope";
       return V;
    }
@@ -1664,7 +1668,8 @@ taylorCheck(PassiveReal J0, PassiveReal Gd, const std::vector<PassiveReal> &Eps,
       V.Status = "noise";
       return V;
    }
-   V.Status = "fail";
+   const char *NotOk = Quadratic ? "unresolved" : "fail";
+   V.Status          = NotOk;
    if (!UseCentral)
       return V;
    // Central differences (fallback)
@@ -1690,7 +1695,7 @@ taylorCheck(PassiveReal J0, PassiveReal Gd, const std::vector<PassiveReal> &Eps,
                       Rel[I] <= 1e-3);
    const bool Ok =
        V.Central <= 1e-6 || (SlopeOk && V.Central <= 1e-4) || AtNoise;
-   V.Status = Ok ? "central" : "fail";
+   V.Status = Ok ? "central" : NotOk;
    return V;
 }
 
