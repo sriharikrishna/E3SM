@@ -392,6 +392,8 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
    /// Whether Field2 is 1D and should be replicated across vertical dimension
    bool IsVerticalExpansion;
 
+ public:
+   // (public: CUDA does not allow an extended lambda in a private member)
    /// The 1D multiplier as a Real array, whatever its stored type. Without
    /// CoDiPack Array1DReal is Array1DR8 (or R4) and is returned directly;
    /// under CoDiPack an R8/R4/I4/I8 field is converted to a Real copy.
@@ -421,6 +423,7 @@ template <typename ArrayT> class BinaryMultiplyOp : public AnalysisOperator {
       }
    }
 
+ private:
    /// Min active layer index for each horizontal point (only for 2D/3D arrays)
    Array1DI4 MinLayer;
 
