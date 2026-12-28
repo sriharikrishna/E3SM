@@ -61,6 +61,7 @@
 #include "DataTypes.h"
 #include "Decomp.h"
 #include "Eos.h"
+#include "Forcing.h"
 #include "HorzMesh.h"
 #include "KPPMix.h"
 #include "Logging.h"
@@ -314,6 +315,25 @@ StateRefs stateRefs() {
    return S;
 }
 
+// Surface stress on cells (the WindStress control). It is fixed after
+// initialization; setControl sets every local entry (halo copies get their
+// owner's value) and derives the edge-normal stress from it.
+std::vector<ArrayRef> forcingRefs() {
+   std::vector<ArrayRef> F;
+   auto *Frc  = Forcing::getDefault();
+   auto *Tend = Tendencies::getDefault();
+   if (!Frc || !Tend || !Tend->SfcStressForcing.Enabled ||
+       Frc->SfcStressForcing.ZonalStressCell.size() == 0)
+      return F;
+   F.push_back(makeRef("ZonalStressCell", false, 8, [Frc]() {
+      return Frc->SfcStressForcing.ZonalStressCell;
+   }));
+   F.push_back(makeRef("MeridStressCell", false, 9, [Frc]() {
+      return Frc->SfcStressForcing.MeridStressCell;
+   }));
+   return F;
+}
+
 using Checkpoint = std::vector<HostVec>;
 
 Checkpoint saveState(const StateRefs &S) {
@@ -377,6 +397,7 @@ struct Switches {
 Switches *ActiveLog = nullptr;
 bool FCTLogOn       = false;
 I4 FCTLogTracer     = -1; // only this tracer (-1: all)
+I4 FCTLogTracer2    = -1; // and this one (correlated partner; -1: none)
 
 // Round-off guards of the FCT switch log
 constexpr PassiveReal SwTieRel = 1e-12, SwFluxRel = 1e-8, SwFactorTol = 1e-6;
@@ -390,7 +411,8 @@ int swSel(PassiveReal A, PassiveReal B) {
 
 void fctSwitchHook(I4 L, const TracerHorzAdvOnCell &Adv,
                    const Array2DReal &ThickFlux) {
-   if (!ActiveLog || (FCTLogTracer >= 0 && L != FCTLogTracer))
+   if (!ActiveLog ||
+       (FCTLogTracer >= 0 && L != FCTLogTracer && L != FCTLogTracer2))
       return;
    auto *Mesh          = HorzMesh::getDefault();
    auto Tr             = createHostMirrorCopy(Adv.fctTracerCur());
@@ -619,7 +641,8 @@ ADConfig readADConfig() {
    if (C.Loss != "SshSquared" && C.Loss != "TracerContent" &&
        C.Loss != "WeightedSum")
       ABORT_ERROR("ADDriver: unknown Loss {}", C.Loss);
-   if (C.Control != "InitialState" && !isParamGroup(C.Control))
+   if (C.Control != "InitialState" && C.Control != "WindStress" &&
+       !isParamGroup(C.Control))
       ABORT_ERROR("ADDriver: unknown Control {}", C.Control);
    return C;
 }
@@ -739,22 +762,27 @@ enum class LossKind {
    MisfitSsh,  // sum_c W_c (ssh - Ref_c)^2
    RegionT,    // sum_c W_c sum_k h T_l (thickness-weighted content)
    MisfitTr,   // sum_c W_c sum_k (T_l - Ref_l)^2
-   TIWSssh     // sum over steps of sum_c W_c ssh (time integrated)
+   TIWSssh,    // sum over steps of sum_c W_c ssh (time integrated)
+   CorrMix     // sum_c W_c sum_k (T_l2 - (A T_l^2 + B))^2 (tracer relation)
 };
 
 struct LossSpec {
    std::string Name;
    LossKind Kind;
    I4 Tracer = 0;
-   HostVec W, Ref; // flat level-0 shapes, or per owned cell
+   HostVec W, Ref;           // flat level-0 shapes, or per owned cell
+   I4 Tracer2    = 0;        // CorrMix: the partner tracer
+   PassiveReal A = 0, B = 0; // CorrMix: T_l2 = A T_l^2 + B
    bool TimeIntegrated() const { return Kind == LossKind::TIWSssh; }
 };
 
 // The control of one Suite-mode check
 struct ControlSpec {
    std::string Name, DirName;
-   bool Drag = false;        // a parameter group (Name), else initial state
-   std::vector<HostVec> Dir; // h, u, tracers (level 0 shapes)
+   bool Drag = false;         // a parameter group (Name), else initial state
+   std::vector<HostVec> Dir;  // h, u, tracers (level 0 shapes)
+   bool Forcing = false;      // the WindStress control (FDir), else as above
+   std::vector<HostVec> FDir; // per forcingRefs array
 };
 
 struct Problem {
@@ -766,7 +794,10 @@ struct Problem {
    TimeInstant T0;
    PassiveReal GlobalArea = 0;
    std::vector<LossSpec> Losses{{"Single", LossKind::Single}};
-   bool AllControls = false; // reverse: register state and drag together
+   bool AllControls = false;    // reverse: register state and drag together
+   std::vector<ArrayRef> Frc;   // forcing control arrays (forcingRefs)
+   Checkpoint Frc0;             // their values after initialization
+   std::vector<HostVec> FrcDir; // WindStress direction, per Frc array
 };
 
 // Losses at the end of a step: the final losses if Final, the per-step part
@@ -786,7 +817,7 @@ std::vector<Real> lossVector(const Problem &P, bool Final, bool Step) {
                  L.Kind == LossKind::MisfitSsh || L.Kind == LossKind::TIWSssh;
       NeedU |= L.Kind == LossKind::WSu || L.Kind == LossKind::MisfitU;
       NeedT |= L.Kind == LossKind::WST || L.Kind == LossKind::RegionT ||
-               L.Kind == LossKind::MisfitTr;
+               L.Kind == LossKind::MisfitTr || L.Kind == LossKind::CorrMix;
    }
    if (!Any)
       return Out;
@@ -861,6 +892,19 @@ std::vector<Real> lossVector(const Problem &P, bool Final, bool Step) {
             }
          break;
       }
+      case LossKind::CorrMix: {
+         const I4 Lb = Ls.Tracer2;
+         for (I4 C = 0; C < NOwn; ++C)
+            for (I4 K = CL.MinLayer(C); K <= CL.MaxLayer(C); ++K) {
+               if (!isData(Tr(Lt, C, K).getValue()) ||
+                   !isData(Tr(Lb, C, K).getValue()))
+                  continue;
+               const Real D =
+                   Tr(Lb, C, K) - (Ls.A * Tr(Lt, C, K) * Tr(Lt, C, K) + Ls.B);
+               L += Ls.W[C] * D * D;
+            }
+         break;
+      }
       }
       Out[I] = L;
    }
@@ -876,6 +920,17 @@ void setControl(const Problem &P, PassiveReal Eps) {
    auto Coeffs = paramCoeffs();
    for (size_t J = 0; J < Coeffs.size(); ++J)
       *Coeffs[J] = P.Coeff0[J];
+   if (!P.Frc.empty()) {
+      const bool Pert = P.Cfg.Control == "WindStress";
+      for (size_t J = 0; J < P.Frc.size(); ++J) {
+         HostVec X = P.Frc0[J];
+         if (Pert)
+            for (size_t I = 0; I < X.size(); ++I)
+               X[I] += Eps * P.FrcDir[J][I];
+         P.Frc[J].set(X);
+      }
+      Forcing::getDefault()->computeSfcStressForcingOnEdge();
+   }
    if (P.Cfg.Control == "InitialState") {
       for (size_t J = 0; J < P.S.Control.size(); ++J) {
          const size_t A    = P.S.Control[J];
@@ -972,6 +1027,10 @@ std::vector<PassiveReal> tangentRunV(const Problem &P) {
       for (size_t J = 0; J < P.S.Control.size(); ++J)
          P.S.All[P.S.Control[J]].setSeeded(P.C0[P.S.Control[J % 3]],
                                            P.Dir[J % 3]);
+   } else if (P.Cfg.Control == "WindStress") {
+      for (size_t J = 0; J < P.Frc.size(); ++J)
+         P.Frc[J].setSeeded(P.Frc0[J], P.FrcDir[J]);
+      Forcing::getDefault()->computeSfcStressForcingOnEdge();
    } else {
       auto Coeffs = paramCoeffs();
       for (size_t J = 0; J < Coeffs.size(); ++J)
@@ -1008,6 +1067,7 @@ PassiveReal tangentRun(const Problem &P) { return tangentRunV(P)[0]; }
 struct AdjResult {
    std::vector<std::vector<HostVec>> Lambda;    // [loss][array of S.All]
    std::vector<std::vector<PassiveReal>> Coeff; // [loss][paramCoeffs]
+   std::vector<std::vector<HostVec>> Frc;       // [loss][forcingRefs array]
 };
 
 AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
@@ -1035,6 +1095,22 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
        NL, std::vector<PassiveReal>(NK, 0.0));
    const bool RegDrag  = P.AllControls || isParamGroup(P.Cfg.Control);
    const bool RegState = P.AllControls || P.Cfg.Control == "InitialState";
+   // The forcing is an input of every step: registered on each step's tape,
+   // its adjoint summed over steps
+   const bool RegFrc =
+       !P.Frc.empty() && (P.AllControls || P.Cfg.Control == "WindStress");
+   std::vector<std::vector<HostVec>> FrcAdj(NL);
+   for (auto &V : FrcAdj)
+      for (const auto &X : P.Frc0)
+         V.emplace_back(X.size(), 0.0);
+   auto registerForcing = [&](std::vector<IdVec> &Ids) {
+      Ids.assign(P.Frc.size(), IdVec());
+      if (!RegFrc)
+         return;
+      for (size_t J = 0; J < P.Frc.size(); ++J)
+         P.Frc[J].setRegistered(P.Frc0[J], Ids[J]);
+      Forcing::getDefault()->computeSfcStressForcingOnEdge();
+   };
    double RecSec = 0, EvalSec = 0;
    size_t MaxIds = 0, MismatchTotal = 0;
    PassiveReal MismatchMax = 0;
@@ -1046,7 +1122,7 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
       Tape.setActive();
 
       // Inputs
-      std::vector<IdVec> InIds(NArr);
+      std::vector<IdVec> InIds(NArr), FrcIds;
       std::vector<Real::Identifier> CoeffIds;
       auto Coeffs = paramCoeffs();
       for (size_t K = 0; K < Coeffs.size(); ++K)
@@ -1074,12 +1150,14 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
                S.All[A].setRegistered(P.C0[S.Control[Jc % 3]], InIds[A]);
             }
          }
+         registerForcing(FrcIds);
          Stepper->prepareFirstStep(State, Tracers::getAll(0), false);
       } else {
          // From the stored state: the auxiliary state is recomputed as at the
          // end of the previous step (prepareNextStep, inside doStep)
          for (size_t A = 0; A < NArr; ++A)
             S.All[A].setRegistered(Saved[N][A], InIds[A]);
+         registerForcing(FrcIds);
          Stepper->prepareNextStep(State, Tracers::getAll(0));
       }
       TimeInstant Time = Times[N];
@@ -1144,6 +1222,10 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
          Tape.evaluate();
          for (size_t K = 0; K < CoeffIds.size(); ++K)
             CoeffAdj[Lk][K] += Tape.gradient(CoeffIds[K]);
+         for (size_t J = 0; J < FrcIds.size(); ++J)
+            for (size_t I = 0; I < FrcIds[J].size(); ++I)
+               if (FrcIds[J][I] != 0)
+                  FrcAdj[Lk][J][I] += Tape.gradient(FrcIds[J][I]);
          for (size_t A = 0; A < NArr; ++A) {
             Lambda[Lk][A].assign(InIds[A].size(), 0.0);
             for (size_t I = 0; I < InIds[A].size(); ++I)
@@ -1154,6 +1236,12 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
       EvalSec += MPI_Wtime() - T;
    }
    Tape.reset();
+   if (RegFrc) {
+      // remove the stale identifiers from the forcing arrays
+      for (size_t J = 0; J < P.Frc.size(); ++J)
+         P.Frc[J].set(P.Frc0[J]);
+      Forcing::getDefault()->computeSfcStressForcingOnEdge();
+   }
 
    const size_t GMismatch =
        static_cast<size_t>(globalSum(static_cast<PassiveReal>(MismatchTotal)));
@@ -1177,7 +1265,7 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
             PrimalSec, Rec, Rec / PrimalSec, Eval, Eval / PrimalSec, Ids,
             Ids / 2147483648.0);
    (void)J;
-   return {Lambda, CoeffAdj};
+   return {Lambda, CoeffAdj, FrcAdj};
 }
 
 // <grad J_Lk, d> for the control of P (P.Cfg.Control, P.Dir)
@@ -1191,6 +1279,13 @@ PassiveReal adjointDot(const Problem &P, const AdjResult &R, size_t Lk) {
          for (size_t I = 0; I < D.size() && I < Lm.size(); ++I)
             Loc += D[I] * Lm[I];
       }
+      return globalSum(Loc);
+   }
+   if (P.Cfg.Control == "WindStress") {
+      // every local entry (halo copies included) is an input
+      for (size_t J = 0; J < P.FrcDir.size(); ++J)
+         for (size_t I = 0; I < P.FrcDir[J].size(); ++I)
+            Loc += P.FrcDir[J][I] * R.Frc[Lk][J][I];
       return globalSum(Loc);
    }
    // Coefficients: every task holds the same scalar parameters, whose
@@ -1211,7 +1306,7 @@ PassiveReal adjointRun(const Problem &P, PassiveReal PrimalSec) {
 // Suite mode: per-control gradient checks, by task family:
 //  SW     losses SshSquared,
 //         WeightedSum(u), Misfit(ssh), TimeIntegrated region ssh; controls
-//         initial h, initial u, drag; Gaussian directions scaled per control;
+//         initial h, initial u; Gaussian directions scaled per control;
 //         no switch log; central-difference fallback.
 //  Tracer per non-constant
 //         tracer l: losses Region (content of l near its final maximum
@@ -1223,10 +1318,17 @@ PassiveReal adjointRun(const Problem &P, PassiveReal PrimalSec) {
 //  ThreeD losses SshSquared,
 //         WeightedSum(T), Misfit(u), RegionTracerContent(T),
 //         TimeIntegrated(WeightedSum(ssh)); controls initial T (all
-//         tracers), initial u, drag; direction randn * |x|; switch log of
-//         the convective trigger and the KPP boundary-layer index.
-// Limitations: one direction per control (shared by all losses), drag is
-// the only parameter control, no shear-regime or vertical-FCT switch log,
+//         tracers), initial u; direction randn * |x|; switch log of
+//         the convective trigger, the KPP boundary-layer index and the
+//         shear-mixing regime.
+//  Every family also has the parameter-group controls whose term is active
+//  and, with surface stress forcing, the WindStress control (both stress
+//  components on cells; the edge stress is derived from them). Tracer: a
+//  tracer related to a partner by T_b = A T^2 + B (correlated tracers) adds
+//  the loss CorrMix (departure from the relation) and the tied control
+//  (both tracers along the relation).
+// Limitations: one direction per control (shared by all losses unless
+// DirPerLoss), no vertical-FCT switch log, switches sampled once per step,
 // NSteps from the AD group for every task.
 
 enum class LogMode { None, FCT, Vert };
@@ -1530,9 +1632,31 @@ taylorCheck(PassiveReal J0, PassiveReal Gd, const std::vector<PassiveReal> &Eps,
 
 // Point P at control Ct (direction and kind)
 void useControl(Problem &P, const ControlSpec &Ct) {
+   if (Ct.Forcing) {
+      P.Cfg.Control = "WindStress";
+      P.FrcDir      = Ct.FDir;
+      return;
+   }
    P.Cfg.Control = Ct.Drag ? Ct.Name : "InitialState";
    if (!Ct.Drag)
       P.Dir = Ct.Dir;
+}
+
+// The wind-stress control: Gaussian on both stress components, scaled by
+// the largest stress (none if the stress forcing is off or zero)
+void addForcingControls(const Problem &P, std::vector<ControlSpec> &Ctls,
+                        I8 Seed) {
+   if (P.Frc.empty())
+      return;
+   PassiveReal Mx = 0;
+   for (size_t J = 0; J < P.Frc.size(); ++J)
+      Mx = std::max(Mx, arrayStats(P.Frc[J], P.Frc0[J], -1).AbsMax);
+   if (Mx == 0)
+      return;
+   ControlSpec C{"WindStress", "random", false, {}, true, {}};
+   for (size_t J = 0; J < P.Frc.size(); ++J)
+      C.FDir.push_back(gaussField(P.Frc[J], P.Frc0[J], Mx, -1, Seed + J));
+   Ctls.push_back(C);
 }
 
 // The parameter-group controls active in this configuration (a group with a
@@ -1789,6 +1913,7 @@ void familySW(Problem &P, PassiveReal Sec) {
       Ctls.push_back(C);
    }
    addParamControls(P, Ctls);
+   addForcingControls(P, Ctls, 35);
    runCase(P, "SW", "-", L, Ctls, LogMode::None, EpsDefault, EpsParamSW, true,
            Sec);
 }
@@ -1843,6 +1968,7 @@ void familyThreeD(Problem &P, PassiveReal Sec) {
          Ctls.push_back(C);
       }
       addParamControls(P, Ctls);
+      addForcingControls(P, Ctls, 47 + Off);
       return Ctls;
    };
    if (!P.Cfg.DirPerLoss) {
@@ -1854,6 +1980,64 @@ void familyThreeD(Problem &P, PassiveReal Sec) {
    for (size_t Lk = 0; Lk < L.size(); ++Lk)
       runCase(P, "ThreeD", "-", {L[Lk]}, controls(100 * (Lk + 1)),
               LogMode::Vert, EpsDefault, EpsDefault, false, Sec);
+}
+
+// Partner of tracer La related to it by T_Lb = A T_La^2 + B in the state X
+// (least squares over the owned active entries; a partner if the largest
+// residual is below 1e-12 and |A| > 1e-3; Temperature and Salinity are not
+// partners). Returns Lb or -1.
+I4 corrPartner(const ArrayRef &RT, const HostVec &X, I4 La, I4 NTr,
+               PassiveReal &A, PassiveReal &B) {
+   const LayerRange Rng = cellLayers();
+   auto entry        = [&](I4 L, size_t I) { return I + L * (X.size() / NTr); };
+   const size_t NPer = X.size() / NTr;
+   for (I4 Lb = 0; Lb < NTr; ++Lb) {
+      std::string Name;
+      Tracers::getName(Name, Lb);
+      if (Lb == La || Name.rfind("Temperature", 0) == 0 ||
+          Name.rfind("Salinity", 0) == 0)
+         continue;
+      // normal equations of min sum (q - a p^2 - b)^2
+      PassiveReal S[5] = {0, 0, 0, 0, 0}; // p^4, p^2, n, p^2 q, q
+      for (size_t I = 0; I < NPer; ++I) {
+         I4 IH, K, V;
+         RT.split(entry(La, I), IH, K, V);
+         const PassiveReal Pv = X[entry(La, I)], Qv = X[entry(Lb, I)];
+         if (!Rng.owned(IH, K) || !isData(Pv) || !isData(Qv))
+            continue;
+         S[0] += Pv * Pv * Pv * Pv;
+         S[1] += Pv * Pv;
+         S[2] += 1;
+         S[3] += Pv * Pv * Qv;
+         S[4] += Qv;
+      }
+      for (auto &V : S)
+         V = globalSum(V);
+      const PassiveReal Det = S[0] * S[2] - S[1] * S[1];
+      if (S[2] == 0 || Det <= 1e-300 * std::max(1.0, S[0] * S[2]))
+         continue;
+      const PassiveReal Av = (S[3] * S[2] - S[1] * S[4]) / Det;
+      const PassiveReal Bv = (S[0] * S[4] - S[1] * S[3]) / Det;
+      PassiveReal Res      = 0;
+      for (size_t I = 0; I < NPer; ++I) {
+         I4 IH, K, V;
+         RT.split(entry(La, I), IH, K, V);
+         const PassiveReal Pv = X[entry(La, I)], Qv = X[entry(Lb, I)];
+         if (!Rng.owned(IH, K) || !isData(Pv) || !isData(Qv))
+            continue;
+         Res = std::max(Res, std::abs(Qv - (Av * Pv * Pv + Bv)));
+      }
+      Res = globalMax(Res);
+      if (Res < 1e-12 && std::abs(Av) > 1e-3) {
+         A = Av;
+         B = Bv;
+         LOG_INFO("ADDriver: ADCHECK correlated: {} = {:.6f} T_{}^2 + {:.6f} "
+                  "(residual {:.1e})",
+                  Name, Av, La, Bv, Res);
+         return Lb;
+      }
+   }
+   return -1;
 }
 
 void familyTracer(Problem &P, PassiveReal Sec) {
@@ -1952,6 +2136,20 @@ void familyTracer(Problem &P, PassiveReal Sec) {
          for (I4 C = 0; C < NOwn; ++C)
             Misfit.W.push_back(Mesh->AreaCellH(C).getValue() / P.GlobalArea);
       }
+      // Correlated tracers: the departure of the partner from the initial
+      // relation, area-weighted (CorrMix)
+      PassiveReal CA = 0, CB = 0;
+      const I4 Lb = corrPartner(RT, T0, Lt, NTr, CA, CB);
+      std::vector<LossSpec> Losses{Region, Misfit};
+      if (Lb >= 0) {
+         LossSpec M{"CorrMix", LossKind::CorrMix, Lt};
+         M.Tracer2 = Lb;
+         M.A       = CA;
+         M.B       = CB;
+         for (I4 C = 0; C < NOwn; ++C)
+            M.W.push_back(Mesh->AreaCellH(C).getValue() / P.GlobalArea);
+         Losses.push_back(M);
+      }
       // Controls: initial tracer and initial velocity, random and shape
       std::vector<ControlSpec> Ctls;
       {
@@ -2024,12 +2222,29 @@ void familyTracer(Problem &P, PassiveReal Sec) {
              });
          Ctls.push_back(C);
       }
-      FCTLogTracer = Lt;
-      FCTLogOn     = HasFCT;
-      runCase(P, "Tracer", Name, {Region, Misfit}, Ctls,
+      if (Lb >= 0) {
+         // Tied: tracer Lt along its shape direction d, the partner along
+         // the tangent of the relation, 2 A T_Lt d (the gradient is then
+         // g_Lt + 2 A T_Lt g_Lb, by the chain rule)
+         std::string NameB;
+         Tracers::getName(NameB, Lb);
+         ControlSpec C{"tied " + Name + "+" + NameB, "shape", false,
+                       Ctls[1].Dir};
+         const size_t NPer = T0.size() / NTr;
+         for (size_t I = 0; I < NPer; ++I) {
+            const size_t Ia = I + Lt * NPer, Ib = I + Lb * NPer;
+            C.Dir[2][Ib] = 2 * CA * T0[Ia] * C.Dir[2][Ia];
+         }
+         Ctls.push_back(C);
+      }
+      FCTLogTracer  = Lt;
+      FCTLogTracer2 = Lb;
+      FCTLogOn      = HasFCT;
+      runCase(P, "Tracer", Name, Losses, Ctls,
               HasFCT ? LogMode::FCT : LogMode::None,
               HasFCT ? EpsFCT : EpsDefault, EpsDefault, true, Sec);
-      FCTLogOn = false;
+      FCTLogOn      = false;
+      FCTLogTracer2 = -1;
    }
 }
 
@@ -2087,6 +2302,17 @@ int main(int argc, char **argv) {
       for (size_t J = 0; J < 3; ++J)
          P.Dir.push_back(
              initialDirection(P.S.All[P.S.Control[J]], P.C0[P.S.Control[J]]));
+      P.Frc  = forcingRefs();
+      P.Frc0 = saveState(StateRefs{P.Frc, {}});
+      if (P.Cfg.Control == "WindStress") {
+         std::vector<ControlSpec> Fc;
+         addForcingControls(P, Fc, 35);
+         if (Fc.empty())
+            ABORT_ERROR("ADDriver: Control WindStress needs the surface "
+                        "stress forcing (SfcStressForcingTendencyEnable, "
+                        "nonzero stress)");
+         P.FrcDir = Fc[0].FDir;
+      }
       {
          auto *Mesh    = HorzMesh::getDefault();
          PassiveReal A = 0;

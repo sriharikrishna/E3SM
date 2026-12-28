@@ -58,7 +58,7 @@ AD:
   LossTracer: 0              # tracer index for TracerContent
   Control: InitialState      # InitialState (h, u, tracers) | BottomDragCoeff |
                              # ViscDel2 | ViscDel4 | BackgroundViscosity |
-                             # BackgroundDiffusivity
+                             # BackgroundDiffusivity | WindStress
   FDEpsilons: [1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7, 1.0e-8]
   Check: Single              # Single | Suite
   Family: ThreeD             # Suite mode: SW | Tracer | ThreeD
@@ -86,14 +86,28 @@ The task family selects the losses, controls and directions:
 
 | Family | Tasks | Losses | Controls (directions) | Switch log |
 |---|---|---|---|---|
-| SW | manufactured solution, geostrophic, gyre | SshSquared, WeightedSum(u), Misfit(ssh), RegionIntegral(ssh) | h, u (Gaussian, scaled), drag | none |
-| Tracer | merry-go-round, cosine bell, sphere transport | per tracer: Region, Misfit | tracer, u (random and limiter-preserving) | horizontal FCT branches of the tracer; steps to 1e-9 |
-| ThreeD | all others | SshSquared, WeightedSum(T), Misfit(u), RegionTracerContent(T), TimeIntegrated(WeightedSum(ssh)) | all tracers, u (randn times \|x\|), parameters | convective trigger, KPP index, shear-mixing regime |
+| SW | manufactured solution, geostrophic, gyre | SshSquared, WeightedSum(u), Misfit(ssh), RegionIntegral(ssh) | h, u (Gaussian, scaled), parameters, wind stress | none |
+| Tracer | merry-go-round, cosine bell, sphere transport | per tracer: Region, Misfit; CorrMix for correlated tracers | tracer, u (random and limiter-preserving); tied tracers | horizontal FCT branches of the tracer (and its partner); steps to 1e-9 |
+| ThreeD | all others | SshSquared, WeightedSum(T), Misfit(u), RegionTracerContent(T), TimeIntegrated(WeightedSum(ssh)) | all tracers, u (randn times \|x\|), parameters, wind stress | convective trigger, KPP index, shear-mixing regime |
 
 Parameter controls are the scalar groups BottomDragCoeff (explicit and
 implicit drag together), ViscDel2, ViscDel4, BackgroundViscosity and
 BackgroundDiffusivity, each scaled by 1 + e; a group is used when its term is
 enabled and its coefficient is nonzero. The SW family uses them too.
+
+The WindStress control is the surface stress forcing on cells (both
+components). The edge-normal stress, and the KPP friction velocity, follow
+from it. The Suite families use it when the stress forcing term is enabled and
+the stress is nonzero, along a Gaussian direction scaled by the largest stress.
+
+Correlated tracers: when a tracer b is related to tracer a in the initial
+state by b = A a^2 + B (least-squares fit, largest residual below 1e-12, |A| >
+1e-3; temperature and salinity are not candidates), the Tracer family adds
+for tracer a
+- the loss CorrMix, the area-weighted sum of (b - (A a^2 + B))^2 on the final
+  state, a measure of the numerical mixing;
+- the tied control, tracer a along its limiter-preserving direction d and b
+  along the tangent of the relation, 2 A a d.
 
 Each test is also judged with the switch log ignored (`status_nolog`). The
 horizontal FCT branches are logged through
@@ -102,7 +116,7 @@ unset in `omega.exe`.
 
 Limitations:
 - one direction per control, shared by all losses, unless `DirPerLoss`;
-- only scalar parameters (no forcing fields) as parameter controls;
+- the only forcing-field control is the surface stress;
 - no vertical-FCT switch log;
 - `NSteps` is the same for every task.
 
@@ -204,3 +218,8 @@ The convective trigger has no derivative option: its derivative is zero on
 either side of the step, so the only remedy is to keep round-off from
 crossing it. The last two rows change model values (by round-off-sized
 amounts in quiet regions); the others change only derivatives.
+
+Frozen also drops the real response of the boundary-layer depth to its
+inputs, for example to the wind stress through the friction velocity. In the
+single-column kpp_combined case, Taylor tests of the wind stress pass with
+Stock and fail with Frozen. Use Stock when that response matters.
