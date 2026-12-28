@@ -25,7 +25,6 @@
 #include <cstddef>
 #include <ctime>
 #include <fstream>
-#include <iomanip>
 #include <iostream>
 #include <map>
 #include <memory>
@@ -1198,16 +1197,8 @@ void IOStream::writeFieldData(
 #ifdef OMEGA_AD_FORWARD
       if constexpr (std::is_same_v<std::remove_reference_t<decltype(v(R...))>,
                                    Real>) {
-         if (FieldName == "NormalVelocity") {
-            Real &x   = v(R...);
-            auto prec = std::cerr.precision();
-            std::cerr << "NormalVel: " << std::setprecision(17) << x.getValue()
-                      << " " << x.getGradient() << std::setprecision(prec)
-                      << std::endl;
-         }
          if (ends_with(FieldName, "_dx")) {
-            Real &x = v(R...);
-            d[ind]  = v(R...).getGradient();
+            d[ind] = v(R...).getGradient();
          } else
             d[ind] = getval<decltype(d[ind])>(v(R...));
       } else
