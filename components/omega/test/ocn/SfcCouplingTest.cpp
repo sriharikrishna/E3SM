@@ -424,7 +424,7 @@ int testExportToCoupler(const CouplingLayout Layout) {
    HostArray1DReal SpSlopeH = createHostMirrorCopy(SalinityConv.SpFromSaSlope);
    HostArray1DReal SpOffsetH =
        createHostMirrorCopy(SalinityConv.SpFromSaOffset);
-   const Real SpRTol = sizeof(Real) == 4 ? 1e-6 : 1e-14;
+   const Real SpRTol = sizeof(PassiveReal) == 4 ? 1e-6 : 1e-14;
 
    auto exported = [&](const int Cell, const int FieldIdx) {
       return OcnToCplData[flatIdx(Layout, Cell, FieldIdx, NCells, NExports)];
@@ -636,7 +636,7 @@ int testTeos10Export(const I4 NSteps) {
 
    const int ExpTempIdx = Setup.ExportIdxMap.at("So_t");
    const int ExpQIdx    = Setup.ExportIdxMap.at("Fioo_q");
-   const Real RTol      = sizeof(Real) == 4 ? 1e-5 : 1e-10;
+   const Real RTol      = sizeof(PassiveReal) == 4 ? 1e-5 : 1e-10;
 
    I4 TempErr = 0;
    I4 QErr    = 0;

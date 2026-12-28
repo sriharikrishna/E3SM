@@ -72,6 +72,8 @@
 #include <array>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
+#include <type_traits>
 #include <vector>
 
 using namespace OMEGA;
@@ -112,9 +114,13 @@ PassiveReal weight(I8 GlobalID, I8 K, I8 Var) {
    return 0.5 + (S - std::floor(S));
 }
 
+/// MPI datatype of PassiveReal (float in single precision)
+const MPI_Datatype MPI_PASSIVE =
+    std::is_same_v<PassiveReal, float> ? MPI_FLOAT : MPI_DOUBLE;
+
 PassiveReal globalMax(PassiveReal X) {
    PassiveReal G = 0;
-   MPI_Allreduce(&X, &G, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+   MPI_Allreduce(&X, &G, 1, MPI_PASSIVE, MPI_MAX, MPI_COMM_WORLD);
    return G;
 }
 
@@ -138,6 +144,14 @@ template <class V> void setFlat(const V &A, const HostVec &Val) {
 
 // Remove a derivative seed from a persistent Real (forward mode only; in
 // reverse mode a value is active only while a tape records)
+// The tolerances are for double precision. In a single-precision build they
+// are scaled by the ratio of the machine epsilons (1 in double precision),
+// and the finite-difference checks are skipped: a float cannot resolve their
+// perturbations.
+const PassiveReal TolScale     = std::numeric_limits<PassiveReal>::epsilon() /
+                                 std::numeric_limits<double>::epsilon();
+constexpr bool SinglePrecision = std::is_same_v<PassiveReal, float>;
+
 void clearSeed(Real &X) {
 #ifdef OMEGA_AD_FORWARD
    X.setGradient(0.0);
@@ -295,7 +309,7 @@ class Directional {
          Loc[1] += std::abs(InDir[I] * Tape.gradient(InIds[I]));
       }
       PassiveReal Glob[2];
-      MPI_Allreduce(Loc, Glob, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      MPI_Allreduce(Loc, Glob, 2, MPI_PASSIVE, MPI_SUM, MPI_COMM_WORLD);
       AdjDot  = Glob[0];
       AdjNorm = Glob[1];
       LOG_INFO("DerivativeTest: {}: <d, J^T w> = {:.16e}", Label, AdjDot);
@@ -396,7 +410,7 @@ class Directional {
          }
       }
       PassiveReal Glob[2];
-      MPI_Allreduce(Loc, Glob, 2, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+      MPI_Allreduce(Loc, Glob, 2, MPI_PASSIVE, MPI_SUM, MPI_COMM_WORLD);
       Norm = Glob[1];
       return Glob[0];
    }
@@ -712,10 +726,11 @@ int testScalarMath() {
 
    const size_t IY = D.output(Y);
    Err += D.finish("scalar math");
-   Err += D.checkAdjoint({HostVec(Expected, Expected + NF)}, 1e-13);
+   Err += D.checkAdjoint({HostVec(Expected, Expected + NF)}, 1e-13 * TolScale);
    const HostVec &Grad = D.tangent(IY);
    for (int I = 0; I < NF; ++I) {
-      const PassiveReal Tol = 1e-14 * std::max(1.0, std::abs(Expected[I]));
+      const PassiveReal Tol =
+          1e-14 * TolScale * std::max<PassiveReal>(1, std::abs(Expected[I]));
       if (CheckTangents && std::abs(Grad[I] - Expected[I]) > Tol) {
          Err++;
          LOG_ERROR("DerivativeTest: scalar {} tangent {} expected {} FAIL",
@@ -761,7 +776,7 @@ int testHaloTangents() {
    for (I4 ICell = NOwned; ICell < NAll; ++ICell)
       for (I4 K = 0; K < NK; ++K)
          Ref[ICell * NK + K] = 0.5 * CellH(ICell) + K;
-   Err += D.checkAdjoint({Ref}, 1e-14);
+   Err += D.checkAdjoint({Ref}, 1e-14 * TolScale);
    const HostVec AVal   = getFlat(A);
    const HostVec &AGrad = D.tangent(IA);
    I4 LocNBad           = 0;
@@ -830,8 +845,8 @@ int testGlobalSumTangents() {
    const size_t ISum = D.output(Sum), ISSum = D.output(SSum);
    Err += D.finish("globalSum");
    Err += D.checkAdjoint({HostVec{static_cast<PassiveReal>(IDSum)},
-                          HostVec{0.5 * NRanks * (NRanks + 1)}},
-                         1e-14);
+                          HostVec{PassiveReal(0.5 * NRanks * (NRanks + 1))}},
+                         1e-14 * TolScale);
    const PassiveReal SumGrad  = D.tangent(ISum)[0];
    const PassiveReal SSumGrad = D.tangent(ISSum)[0];
    if (Sum.getValue() != static_cast<PassiveReal>(NCells) ||
@@ -887,8 +902,8 @@ int testBroadcastTangents() {
    int DotErr = D.finish("Broadcast");
    std::vector<HostVec> Ref{HostVec{7.0}};
    for (int I = 0; I < N; ++I)
-      Ref.push_back(HostVec{10.0 + I});
-   DotErr += D.checkAdjoint(Ref, 1e-14);
+      Ref.push_back(HostVec{PassiveReal(10.0 + I)});
+   DotErr += D.checkAdjoint(Ref, 1e-14 * TolScale);
 
    if (S.getValue() != 3.0 || (CheckTangents && D.tangent(IS)[0] != 7.0)) {
       Err++;
@@ -1008,12 +1023,12 @@ int testBottomDragCoeff() {
    HostVec Ref(UC.size());
    for (size_t I = 0; I < UC.size(); ++I)
       Ref[I] = (UC[I] - U0[I]) / C;
-   Err += D.checkAdjoint({Ref}, 1e-9);
+   Err += D.checkAdjoint({Ref}, 1e-9 * TolScale);
 
    PassiveReal MaxAD = 0;
    const PassiveReal Rel =
        relDiff(Tend->NormalVelocityTend, UG, Ref, edgeRange(), MaxAD);
-   const PassiveReal Tol = 1e-8;
+   const PassiveReal Tol = 1e-8 * TolScale;
    if (CheckTangents && (!(Rel <= Tol) || MaxAD == 0)) {
       Err++;
       LOG_ERROR("DerivativeTest: d(NormalVelTend)/dCoeff rel diff {} "
@@ -1036,6 +1051,11 @@ int testBottomDragCoeff() {
 
 int testTendencyDirectionalDerivative() {
    int Err = 0;
+   if (SinglePrecision) {
+      LOG_INFO("DerivativeTest: tendency directional derivative skipped in "
+               "single precision (finite differences)");
+      return 0;
+   }
 
    auto *Tend       = Tendencies::getDefault();
    auto *Mesh       = HorzMesh::getDefault();
@@ -1179,6 +1199,11 @@ void stepOnce(HostVec &H, HostVec &U, HostVec &Tr) {
 
 int testTimeStepDirectionalDerivative(bool ImplicitVertMix) {
    int Err = 0;
+   if (SinglePrecision) {
+      LOG_INFO("DerivativeTest: time-step directional derivative skipped in "
+               "single precision (finite differences)");
+      return 0;
+   }
 
    auto *Tend       = Tendencies::getDefault();
    auto *VMix       = VertMix::getInstance();
@@ -1496,15 +1521,16 @@ int testMultiStepAdjoint(int NSteps) {
       for (size_t I = 0; I < Lambda[K].size(); ++I)
          Loc += (*Dirs[K])[I] * Lambda[K][I];
    PassiveReal Ckpt = 0;
-   MPI_Allreduce(&Loc, &Ckpt, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+   MPI_Allreduce(&Loc, &Ckpt, 1, MPI_PASSIVE, MPI_SUM, MPI_COMM_WORLD);
    const PassiveReal MaxL1   = globalMax(MaxLevel1Adj);
    const PassiveReal OneTape = D.adjointDot();
    const PassiveReal Rel =
-       std::abs(Ckpt - OneTape) / std::max(std::abs(OneTape), 1e-300);
+       std::abs(Ckpt - OneTape) /
+       std::max(std::abs(OneTape), std::numeric_limits<PassiveReal>::min());
    LOG_INFO("DerivativeTest: {} (step by step): <d, J^T w> = {:.16e}; "
             "max |adjoint of level-1 inputs| {:.1e}",
             Label, Ckpt, MaxL1);
-   if (!(Rel <= 1e-12)) {
+   if (!(Rel <= 1e-12 * TolScale)) {
       Err++;
       LOG_ERROR("DerivativeTest: {}: step-by-step adjoint {} vs one tape {}: "
                 "rel diff {} FAIL",

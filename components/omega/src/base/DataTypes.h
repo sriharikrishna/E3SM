@@ -31,6 +31,33 @@ using namespace medi;
 
 #endif
 
+#if defined(USE_CODIPACK) && defined(OMEGA_SINGLE_PRECISION)
+namespace codi {
+/// Single precision: CoDiPack compares an active value with its passive type
+/// (float) and with integers, so a comparison with a double, such as a
+/// double literal, is ambiguous. Compare as plain single precision does: the
+/// float value promoted to double.
+#define OMEGA_SP_DOUBLE_COMPARE(OP)                                           \
+   template <typename R, typename A>                                          \
+   CODI_INLINE bool operator OP(ExpressionInterface<R, A> const &X,           \
+                                double Y) {                                   \
+      return static_cast<double>(RealTraits::getPassiveValue(X.cast())) OP Y; \
+   }                                                                          \
+   template <typename R, typename A>                                          \
+   CODI_INLINE bool operator OP(double X,                                     \
+                                ExpressionInterface<R, A> const &Y) {         \
+      return X OP static_cast<double>(RealTraits::getPassiveValue(Y.cast())); \
+   }
+OMEGA_SP_DOUBLE_COMPARE(==)
+OMEGA_SP_DOUBLE_COMPARE(!=)
+OMEGA_SP_DOUBLE_COMPARE(<)
+OMEGA_SP_DOUBLE_COMPARE(<=)
+OMEGA_SP_DOUBLE_COMPARE(>)
+OMEGA_SP_DOUBLE_COMPARE(>=)
+#undef OMEGA_SP_DOUBLE_COMPARE
+} // namespace codi
+#endif
+
 namespace OMEGA {
 
 // Standard integer and floating point types

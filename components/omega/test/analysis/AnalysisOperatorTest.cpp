@@ -1752,7 +1752,7 @@ void testTimeMeanOpWeighted(const MachEnv *Env, const HorzMesh *Mesh,
    TimeInterval PeriodInterval(PeriodSeconds, TimeUnits::Seconds);
    const std::string PeriodLabel =
        std::to_string(static_cast<int>(PeriodSeconds)) + "seconds";
-   const Real RelTol = std::is_same_v<Real, float> ? 1.0e-5 : 1.0e-12;
+   const Real RelTol = std::is_same_v<PassiveReal, float> ? 1.0e-5 : 1.0e-12;
 
    const I4 NVert = VCoord->NVertLayers;
    ThicknessDriver Thick(VCoord);
@@ -1978,7 +1978,7 @@ void testTimeMeanOpWeightedRestart(const MachEnv *Env, const HorzMesh *Mesh,
    const std::string PeriodLabel =
        std::to_string(static_cast<int>(PeriodSeconds)) + "seconds";
    const std::string Suffix = "_TimeMean" + PeriodLabel;
-   const Real RelTol        = std::is_same_v<Real, float> ? 1.0e-5 : 1.0e-12;
+   const Real RelTol = std::is_same_v<PassiveReal, float> ? 1.0e-5 : 1.0e-12;
 
    const I4 NVert = VCoord->NVertLayers;
    ThicknessDriver Thick(VCoord);

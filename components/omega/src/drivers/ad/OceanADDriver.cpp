@@ -86,6 +86,7 @@
 #include <cstring>
 #include <functional>
 #include <iostream>
+#include <limits>
 #include <random>
 #include <sstream>
 #include <string>
@@ -100,19 +101,24 @@ using namespace OMEGA;
 namespace {
 
 using HostVec = std::vector<PassiveReal>;
+// MPI types and the smallest normal number of PassiveReal (float in a
+// single-precision build)
+const MPI_Datatype MPI_PASSIVE =
+    std::is_same_v<PassiveReal, float> ? MPI_FLOAT : MPI_DOUBLE;
+constexpr PassiveReal TinyReal = std::numeric_limits<PassiveReal>::min();
 #ifdef OMEGA_AD_REVERSE
 using IdVec = std::vector<Real::Identifier>;
 #endif
 
 PassiveReal globalSum(PassiveReal X) {
    PassiveReal Y = 0;
-   MPI_Allreduce(&X, &Y, 1, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+   MPI_Allreduce(&X, &Y, 1, MPI_PASSIVE, MPI_SUM, MPI_COMM_WORLD);
    return Y;
 }
 
 PassiveReal globalMax(PassiveReal X) {
    PassiveReal Y = 0;
-   MPI_Allreduce(&X, &Y, 1, MPI_DOUBLE, MPI_MAX, MPI_COMM_WORLD);
+   MPI_Allreduce(&X, &Y, 1, MPI_PASSIVE, MPI_MAX, MPI_COMM_WORLD);
    return Y;
 }
 
@@ -134,8 +140,8 @@ PassiveReal weight(I8 GlobalID, I8 K, I8 Var) {
 // Standard normal number from a global index, layer, variable and seed (Box-
 // Muller on two hashed uniforms): decomposition independent
 PassiveReal gauss(I8 GlobalID, I8 K, I8 Var, I8 Seed) {
-   const PassiveReal U1 =
-       std::max(weight(GlobalID, K, 7 * Var + 1000 * Seed + 1) - 0.5, 1e-300);
+   const PassiveReal U1 = std::max<PassiveReal>(
+       weight(GlobalID, K, 7 * Var + 1000 * Seed + 1) - 0.5, TinyReal);
    const PassiveReal U2 = weight(GlobalID, K, 7 * Var + 1000 * Seed + 2) - 0.5;
    return std::sqrt(-2.0 * std::log(U1)) * std::cos(2.0 * M_PI * U2);
 }
@@ -1489,7 +1495,7 @@ PassiveReal backgroundValue(const ArrayRef &R, const HostVec &X, I4 L) {
    int NTasks = 1;
    MPI_Comm_size(MPI_COMM_WORLD, &NTasks);
    std::vector<PassiveReal> Cand(NTasks);
-   MPI_Allgather(&Best, 1, MPI_DOUBLE, Cand.data(), 1, MPI_DOUBLE,
+   MPI_Allgather(&Best, 1, MPI_PASSIVE, Cand.data(), 1, MPI_PASSIVE,
                  MPI_COMM_WORLD);
    PassiveReal Mode = 0, ModeN = 1;
    for (PassiveReal C : Cand) {
@@ -1680,7 +1686,8 @@ taylorCheck(PassiveReal J0, PassiveReal Gd, const std::vector<PassiveReal> &Eps,
    }
    for (size_t I = 0; I < NC; ++I)
       AtNoise =
-          AtNoise || (Rel[I] <= std::max(2 * Bound[I], 1e-6) && Rel[I] <= 1e-3);
+          AtNoise || (Rel[I] <= std::max<PassiveReal>(2 * Bound[I], 1e-6) &&
+                      Rel[I] <= 1e-3);
    const bool Ok =
        V.Central <= 1e-6 || (SlopeOk && V.Central <= 1e-4) || AtNoise;
    V.Status = Ok ? "central" : "fail";
@@ -1919,7 +1926,7 @@ void familySW(Problem &P, PassiveReal Sec) {
       // Misfit(ssh): reference from h perturbed by 1% of the ssh range
       std::vector<HostVec> D = zeroDirs(P);
       const LayerRange CL    = cellLayers();
-      const PassiveReal Amp  = 0.01 * std::max(Range, 1e-3);
+      const PassiveReal Amp  = 0.01 * std::max<PassiveReal>(Range, 1e-3);
       for (size_t I = 0; I < H0.size(); ++I) {
          I4 IH, K, Var;
          RH.split(I, IH, K, Var);
@@ -1962,14 +1969,16 @@ void familySW(Problem &P, PassiveReal Sec) {
       const Stats St = arrayStats(RH, H0, -1);
       ControlSpec C{"initial h", "random", false, zeroDirs(P)};
       C.Dir[0] = gaussField(
-          RH, H0, std::max(Range, 1e-4 * (St.N > 0 ? St.Sum / St.N : 0)), -1,
-          33);
+          RH, H0,
+          std::max<PassiveReal>(Range, 1e-4 * (St.N > 0 ? St.Sum / St.N : 0)),
+          -1, 33);
       Ctls.push_back(C);
    }
    {
       ControlSpec C{"initial u", "random", false, zeroDirs(P)};
       C.Dir[1] = gaussField(
-          RU, U0, std::max(arrayStats(RU, U0, -1).AbsMax, 0.01), -1, 34);
+          RU, U0, std::max<PassiveReal>(arrayStats(RU, U0, -1).AbsMax, 0.01),
+          -1, 34);
       Ctls.push_back(C);
    }
    addParamControls(P, Ctls);
@@ -2074,7 +2083,8 @@ I4 corrPartner(const ArrayRef &RT, const HostVec &X, I4 La, I4 NTr,
       for (auto &V : S)
          V = globalSum(V);
       const PassiveReal Det = S[0] * S[2] - S[1] * S[1];
-      if (S[2] == 0 || Det <= 1e-300 * std::max(1.0, S[0] * S[2]))
+      if (S[2] == 0 ||
+          Det <= TinyReal * std::max<PassiveReal>(1.0, S[0] * S[2]))
          continue;
       const PassiveReal Av = (S[3] * S[2] - S[1] * S[4]) / Det;
       const PassiveReal Bv = (S[0] * S[4] - S[1] * S[3]) / Det;
@@ -2155,7 +2165,7 @@ void familyTracer(Problem &P, PassiveReal Sec) {
             Mine[1] = YC(IBest).getValue();
             Mine[2] = ZC(IBest).getValue();
          }
-         MPI_Allreduce(Mine, Center, 3, MPI_DOUBLE, MPI_SUM, MPI_COMM_WORLD);
+         MPI_Allreduce(Mine, Center, 3, MPI_PASSIVE, MPI_SUM, MPI_COMM_WORLD);
       }
       LossSpec Region{"Region", LossKind::RegionT, Lt};
       {
@@ -2170,8 +2180,8 @@ void familyTracer(Problem &P, PassiveReal Sec) {
                                         YC(C).getValue() * Center[1] +
                                         ZC(C).getValue() * Center[2]) /
                                        (CN * Geo.Radius);
-               Dist =
-                   Geo.Radius * std::acos(std::max(-1.0, std::min(1.0, Dot)));
+               Dist = Geo.Radius * std::acos(std::max<PassiveReal>(
+                                       -1.0, std::min<PassiveReal>(1.0, Dot)));
             } else {
                Dist = std::abs(XC(C).getValue() - Center[0]);
             }
@@ -2214,9 +2224,12 @@ void familyTracer(Problem &P, PassiveReal Sec) {
       std::vector<ControlSpec> Ctls;
       {
          ControlSpec C{"initial " + Name, "random", false, zeroDirs(P)};
-         C.Dir[2] = gaussField(
-             RT, T0, std::max({St.Max - St.Min, 1e-3 * St.AbsMax, 1e-12}), Lt,
-             51 + Lt);
+         C.Dir[2] =
+             gaussField(RT, T0,
+                        std::max<PassiveReal>({St.Max - St.Min,
+                                               PassiveReal(1e-3) * St.AbsMax,
+                                               PassiveReal(1e-12)}),
+                        Lt, 51 + Lt);
          Ctls.push_back(C);
       }
       {
@@ -2230,8 +2243,8 @@ void familyTracer(Problem &P, PassiveReal Sec) {
                A[I] = 2 * M_PI * (1 + 2 * U(Gen));
             for (int I = 0; I < 3; ++I)
                Ph[I] = 2 * M_PI * U(Gen);
-            const PassiveReal Lo = St.Min,
-                              Sc = std::max(St.Max - St.Min, 1e-300);
+            const PassiveReal Lo = St.Min, Sc = std::max<PassiveReal>(
+                                               St.Max - St.Min, TinyReal);
             C.Dir[2] =
                 fieldOf(RT, T0, Lt, false, [&](PassiveReal X, I4, I8, I4, I4) {
                    PassiveReal R = 0;
@@ -2246,7 +2259,7 @@ void familyTracer(Problem &P, PassiveReal Sec) {
                FMax = std::max(FMax,
                                std::abs(F(XC(Cc).getValue(), YC(Cc).getValue(),
                                           ZC(Cc).getValue())));
-            FMax     = std::max(globalMax(FMax), 1e-300);
+            FMax     = std::max<PassiveReal>(globalMax(FMax), TinyReal);
             C.Dir[2] = fieldOf(
                 RT, T0, Lt, false, [&](PassiveReal X, I4 IH, I8, I4, I4) {
                    const PassiveReal R = F(XC(IH).getValue(), YC(IH).getValue(),
@@ -2260,7 +2273,8 @@ void familyTracer(Problem &P, PassiveReal Sec) {
       {
          ControlSpec C{"initial u", "random", false, zeroDirs(P)};
          C.Dir[1] = gaussField(
-             RU, U0, std::max(arrayStats(RU, U0, -1).AbsMax, 0.01), -1, 52);
+             RU, U0, std::max<PassiveReal>(arrayStats(RU, U0, -1).AbsMax, 0.01),
+             -1, 52);
          Ctls.push_back(C);
       }
       {
@@ -2271,7 +2285,7 @@ void familyTracer(Problem &P, PassiveReal Sec) {
             FMax = std::max(FMax, std::abs(F(XE(E).getValue(),
                                              YInv ? 0.0 : YE(E).getValue(),
                                              ZE(E).getValue())));
-         FMax = std::max(globalMax(FMax), 1e-300);
+         FMax = std::max<PassiveReal>(globalMax(FMax), TinyReal);
          C.Dir[1] =
              fieldOf(RU, U0, -1, false, [&](PassiveReal X, I4 IH, I8, I4, I4) {
                 const PassiveReal R =
@@ -2442,7 +2456,8 @@ int main(int argc, char **argv) {
          // derivatives, AD to one of them (or to neither, at a tie)
          PassiveReal Best = INFINITY, BestFwd = INFINITY, BestBwd = INFINITY;
          auto rel = [Dot](PassiveReal X) {
-            return std::abs(X - Dot) / std::max(std::abs(Dot), 1e-300);
+            return std::abs(X - Dot) /
+                   std::max<PassiveReal>(std::abs(Dot), TinyReal);
          };
          // Taylor test along d: the remainder |J(x0 + e d) - J0 - e g| (g the
          // AD directional derivative) is O(e^2) where J is smooth and no switch
