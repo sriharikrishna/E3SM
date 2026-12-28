@@ -58,7 +58,9 @@ AD:
   LossTracer: 0              # tracer index for TracerContent
   Control: InitialState      # InitialState (h, u, tracers) | BottomDragCoeff |
                              # ViscDel2 | ViscDel4 | BackgroundViscosity |
-                             # BackgroundDiffusivity | WindStress
+                             # BackgroundDiffusivity | WindStress |
+                             # SensibleHeatFlux | ShortWaveHeatFlux |
+                             # EvaporationFlux | ViscDel2Field | ViscDel4Field
   FDEpsilons: [1.0e-3, 1.0e-4, 1.0e-5, 1.0e-6, 1.0e-7, 1.0e-8]
   Check: Single              # Single | Suite
   Family: ThreeD             # Suite mode: SW | Tracer | ThreeD
@@ -88,17 +90,29 @@ The task family selects the losses, controls and directions:
 |---|---|---|---|---|
 | SW | manufactured solution, geostrophic, gyre | SshSquared, WeightedSum(u), Misfit(ssh), RegionIntegral(ssh) | h, u (Gaussian, scaled), parameters, wind stress | none |
 | Tracer | merry-go-round, cosine bell, sphere transport | per tracer: Region, Misfit; CorrMix for correlated tracers | tracer, u (random and limiter-preserving); tied tracers | horizontal FCT branches of the tracer (and its partner); steps to 1e-9 |
-| ThreeD | all others | SshSquared, WeightedSum(T), Misfit(u), RegionTracerContent(T), TimeIntegrated(WeightedSum(ssh)) | all tracers, u (randn times \|x\|), parameters, wind stress | convective trigger, KPP index, shear-mixing regime |
+| ThreeD | all others | SshSquared, WeightedSum(T), Misfit(u), RegionTracerContent(T), TimeIntegrated(WeightedSum(ssh)) | all tracers, u (randn times \|x\|), parameters, field controls | convective trigger, KPP index, shear-mixing regime |
 
 Parameter controls are the scalar groups BottomDragCoeff (explicit and
 implicit drag together), ViscDel2, ViscDel4, BackgroundViscosity and
 BackgroundDiffusivity, each scaled by 1 + e; a group is used when its term is
 enabled and its coefficient is nonzero. The SW family uses them too.
 
-The WindStress control is the surface stress forcing on cells (both
-components). The edge-normal stress, and the KPP friction velocity, follow
-from it. The Suite families use it when the stress forcing term is enabled and
-the stress is nonzero, along a Gaussian direction scaled by the largest stress.
+Field controls are fields that are fixed after initialization and enter
+every step:
+
+| Control | Field | Used when |
+| ------- | ----- | --------- |
+| WindStress | surface stress on cells, both components; the edge-normal stress and the KPP friction velocity follow from it | stress forcing term enabled |
+| SensibleHeatFlux | sensible heat flux on cells | surface tracer forcing enabled |
+| ShortWaveHeatFlux | shortwave heat flux on cells (penetrating) | surface tracer forcing enabled |
+| EvaporationFlux | evaporation flux on cells (thickness and salinity) | surface thickness or tracer forcing enabled |
+| ViscDel2Field | `MeshScalingDel2` on edges: a spatially varying Laplacian viscosity ViscDel2 * field | Laplacian viscosity enabled |
+| ViscDel4Field | `MeshScalingDel4` on edges: a spatially varying biharmonic viscosity | biharmonic viscosity enabled |
+
+The SW and ThreeD families use each one whose field is nonzero, along a
+Gaussian direction scaled by the field's largest value. A heat flux enters
+the net surface heat flux additively, so SensibleHeatFlux is also the
+derivative with respect to any non-solar heat flux.
 
 Correlated tracers: when a tracer b is related to tracer a in the initial
 state by b = A a^2 + B (least-squares fit, largest residual below 1e-12, |A| >
@@ -116,7 +130,8 @@ unset in `omega.exe`.
 
 Limitations:
 - one direction per control, shared by all losses, unless `DirPerLoss`;
-- the only forcing-field control is the surface stress;
+- forcing controls are the fields above, constant in time (Omega reads the
+  forcing once, at initialization);
 - no vertical-FCT switch log;
 - `NSteps` is the same for every task.
 

@@ -323,22 +323,62 @@ StateRefs stateRefs() {
    return S;
 }
 
-// Surface stress on cells (the WindStress control). It is fixed after
-// initialization; setControl sets every local entry (halo copies get their
-// owner's value) and derives the edge-normal stress from it.
-std::vector<ArrayRef> forcingRefs() {
+// The field controls: fields that are fixed after initialization and enter
+// every step. Forcing on cells: WindStress (both surface stress components;
+// the edge-normal stress is derived from them), SensibleHeatFlux and
+// ShortWaveHeatFlux (with surface tracer forcing), EvaporationFlux (with
+// surface thickness or tracer forcing). Spatially varying viscosity on
+// edges: ViscDel2Field and ViscDel4Field, the mesh scaling that multiplies
+// ViscDel2 and ViscDel4 (with the term enabled). setControl sets every local
+// entry (halo copies get their owner's value).
+const std::vector<std::string> ForcingGroup{
+    "WindStress",      "SensibleHeatFlux", "ShortWaveHeatFlux",
+    "EvaporationFlux", "ViscDel2Field",    "ViscDel4Field"};
+
+bool isForcingGroup(const std::string &Name) {
+   return std::find(ForcingGroup.begin(), ForcingGroup.end(), Name) !=
+          ForcingGroup.end();
+}
+
+// The arrays of the active field controls and the group of each
+std::vector<ArrayRef> forcingRefs(std::vector<std::string> &Groups) {
    std::vector<ArrayRef> F;
+   Groups.clear();
    auto *Frc  = Forcing::getDefault();
    auto *Tend = Tendencies::getDefault();
-   if (!Frc || !Tend || !Tend->SfcStressForcing.Enabled ||
-       Frc->SfcStressForcing.ZonalStressCell.size() == 0)
+   if (!Frc || !Tend)
       return F;
-   F.push_back(makeRef("ZonalStressCell", false, 8, [Frc]() {
-      return Frc->SfcStressForcing.ZonalStressCell;
-   }));
-   F.push_back(makeRef("MeridStressCell", false, 9, [Frc]() {
-      return Frc->SfcStressForcing.MeridStressCell;
-   }));
+   auto add = [&](const std::string &Group, const std::string &Name, I4 VarID,
+                  auto Get, bool OnEdge = false) {
+      if (Get().size() == 0)
+         return;
+      F.push_back(makeRef(Name, OnEdge, VarID, Get));
+      Groups.push_back(Group);
+   };
+   if (Tend->SfcStressForcing.Enabled) {
+      add("WindStress", "ZonalStressCell", 8,
+          [Frc]() { return Frc->SfcStressForcing.ZonalStressCell; });
+      add("WindStress", "MeridStressCell", 9,
+          [Frc]() { return Frc->SfcStressForcing.MeridStressCell; });
+   }
+   if (Tend->SfcTracerForcing.Enabled) {
+      add("SensibleHeatFlux", "SensibleHeatFluxCell", 10,
+          [Frc]() { return Frc->TracerForcing.SensibleHeatFluxCell; });
+      add("ShortWaveHeatFlux", "ShortWaveHeatFluxCell", 11,
+          [Frc]() { return Frc->TracerForcing.ShortWaveHeatFluxCell; });
+   }
+   if (Tend->SfcTracerForcing.Enabled || Tend->SfcThicknessForcing.Enabled)
+      add("EvaporationFlux", "EvaporationFluxCell", 12,
+          [Frc]() { return Frc->TracerForcing.EvaporationFluxCell; });
+   auto *Mesh = HorzMesh::getDefault();
+   if (Tend->VelocityDiffusion.Enabled)
+      add(
+          "ViscDel2Field", "MeshScalingDel2", 13,
+          [Mesh]() { return Mesh->MeshScalingDel2; }, true);
+   if (Tend->VelocityHyperDiff.Enabled)
+      add(
+          "ViscDel4Field", "MeshScalingDel4", 14,
+          [Mesh]() { return Mesh->MeshScalingDel4; }, true);
    return F;
 }
 
@@ -648,7 +688,7 @@ ADConfig readADConfig() {
    if (C.Loss != "SshSquared" && C.Loss != "TracerContent" &&
        C.Loss != "WeightedSum")
       ABORT_ERROR("ADDriver: unknown Loss {}", C.Loss);
-   if (C.Control != "InitialState" && C.Control != "WindStress" &&
+   if (C.Control != "InitialState" && !isForcingGroup(C.Control) &&
        !isParamGroup(C.Control))
       ABORT_ERROR("ADDriver: unknown Control {}", C.Control);
    return C;
@@ -788,8 +828,8 @@ struct ControlSpec {
    std::string Name, DirName;
    bool Drag = false;         // a parameter group (Name), else initial state
    std::vector<HostVec> Dir;  // h, u, tracers (level 0 shapes)
-   bool Forcing = false;      // the WindStress control (FDir), else as above
-   std::vector<HostVec> FDir; // per forcingRefs array
+   bool Forcing = false;      // a forcing group (Name, FDir), else as above
+   std::vector<HostVec> FDir; // per forcingRefs array (zero off the group)
 };
 
 struct Problem {
@@ -801,11 +841,19 @@ struct Problem {
    TimeInstant T0;
    PassiveReal GlobalArea = 0;
    std::vector<LossSpec> Losses{{"Single", LossKind::Single}};
-   bool AllControls = false;    // reverse: register state and drag together
-   std::vector<ArrayRef> Frc;   // forcing control arrays (forcingRefs)
-   Checkpoint Frc0;             // their values after initialization
-   std::vector<HostVec> FrcDir; // WindStress direction, per Frc array
+   bool AllControls = false;  // reverse: register state and drag together
+   std::vector<ArrayRef> Frc; // forcing control arrays (forcingRefs)
+   std::vector<std::string> FrcGroup; // the forcing group of each
+   Checkpoint Frc0;                   // their values after initialization
+   std::vector<HostVec> FrcDir; // forcing-control direction, per Frc array
 };
+
+// Fields derived from the forcing controls: the edge-normal surface stress
+void deriveForcing(const Problem &P) {
+   if (std::find(P.FrcGroup.begin(), P.FrcGroup.end(), "WindStress") !=
+       P.FrcGroup.end())
+      Forcing::getDefault()->computeSfcStressForcingOnEdge();
+}
 
 // Losses at the end of a step: the final losses if Final, the per-step part
 // of the time-integrated ones if Step (others 0)
@@ -928,7 +976,7 @@ void setControl(const Problem &P, PassiveReal Eps) {
    for (size_t J = 0; J < Coeffs.size(); ++J)
       *Coeffs[J] = P.Coeff0[J];
    if (!P.Frc.empty()) {
-      const bool Pert = P.Cfg.Control == "WindStress";
+      const bool Pert = isForcingGroup(P.Cfg.Control);
       for (size_t J = 0; J < P.Frc.size(); ++J) {
          HostVec X = P.Frc0[J];
          if (Pert)
@@ -936,7 +984,7 @@ void setControl(const Problem &P, PassiveReal Eps) {
                X[I] += Eps * P.FrcDir[J][I];
          P.Frc[J].set(X);
       }
-      Forcing::getDefault()->computeSfcStressForcingOnEdge();
+      deriveForcing(P);
    }
    if (P.Cfg.Control == "InitialState") {
       for (size_t J = 0; J < P.S.Control.size(); ++J) {
@@ -1034,10 +1082,10 @@ std::vector<PassiveReal> tangentRunV(const Problem &P) {
       for (size_t J = 0; J < P.S.Control.size(); ++J)
          P.S.All[P.S.Control[J]].setSeeded(P.C0[P.S.Control[J % 3]],
                                            P.Dir[J % 3]);
-   } else if (P.Cfg.Control == "WindStress") {
+   } else if (isForcingGroup(P.Cfg.Control)) {
       for (size_t J = 0; J < P.Frc.size(); ++J)
          P.Frc[J].setSeeded(P.Frc0[J], P.FrcDir[J]);
-      Forcing::getDefault()->computeSfcStressForcingOnEdge();
+      deriveForcing(P);
    } else {
       auto Coeffs = paramCoeffs();
       for (size_t J = 0; J < Coeffs.size(); ++J)
@@ -1105,7 +1153,7 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
    // The forcing is an input of every step: registered on each step's tape,
    // its adjoint summed over steps
    const bool RegFrc =
-       !P.Frc.empty() && (P.AllControls || P.Cfg.Control == "WindStress");
+       !P.Frc.empty() && (P.AllControls || isForcingGroup(P.Cfg.Control));
    std::vector<std::vector<HostVec>> FrcAdj(NL);
    for (auto &V : FrcAdj)
       for (const auto &X : P.Frc0)
@@ -1116,7 +1164,7 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
          return;
       for (size_t J = 0; J < P.Frc.size(); ++J)
          P.Frc[J].setRegistered(P.Frc0[J], Ids[J]);
-      Forcing::getDefault()->computeSfcStressForcingOnEdge();
+      deriveForcing(P);
    };
    double RecSec = 0, EvalSec = 0;
    size_t MaxIds = 0, MismatchTotal = 0;
@@ -1247,7 +1295,7 @@ AdjResult adjointRunAll(const Problem &P, PassiveReal PrimalSec) {
       // remove the stale identifiers from the forcing arrays
       for (size_t J = 0; J < P.Frc.size(); ++J)
          P.Frc[J].set(P.Frc0[J]);
-      Forcing::getDefault()->computeSfcStressForcingOnEdge();
+      deriveForcing(P);
    }
 
    const size_t GMismatch =
@@ -1288,7 +1336,7 @@ PassiveReal adjointDot(const Problem &P, const AdjResult &R, size_t Lk) {
       }
       return globalSum(Loc);
    }
-   if (P.Cfg.Control == "WindStress") {
+   if (isForcingGroup(P.Cfg.Control)) {
       // every local entry (halo copies included) is an input
       for (size_t J = 0; J < P.FrcDir.size(); ++J)
          for (size_t I = 0; I < P.FrcDir[J].size(); ++I)
@@ -1329,8 +1377,10 @@ PassiveReal adjointRun(const Problem &P, PassiveReal PrimalSec) {
 //         the convective trigger, the KPP boundary-layer index and the
 //         shear-mixing regime.
 //  Every family also has the parameter-group controls whose term is active
-//  and, with surface stress forcing, the WindStress control (both stress
-//  components on cells; the edge stress is derived from them). Tracer: a
+//  and the field controls whose field is nonzero (WindStress: both stress
+//  components on cells, the edge stress derived from them;
+//  SensibleHeatFlux, ShortWaveHeatFlux, EvaporationFlux; ViscDel2Field,
+//  ViscDel4Field). Tracer: a
 //  tracer related to a partner by T_b = A T^2 + B (correlated tracers) adds
 //  the loss CorrMix (departure from the relation) and the tied control
 //  (both tracers along the relation).
@@ -1640,7 +1690,7 @@ taylorCheck(PassiveReal J0, PassiveReal Gd, const std::vector<PassiveReal> &Eps,
 // Point P at control Ct (direction and kind)
 void useControl(Problem &P, const ControlSpec &Ct) {
    if (Ct.Forcing) {
-      P.Cfg.Control = "WindStress";
+      P.Cfg.Control = Ct.Name;
       P.FrcDir      = Ct.FDir;
       return;
    }
@@ -1649,21 +1699,24 @@ void useControl(Problem &P, const ControlSpec &Ct) {
       P.Dir = Ct.Dir;
 }
 
-// The wind-stress control: Gaussian on both stress components, scaled by
-// the largest stress (none if the stress forcing is off or zero)
+// The forcing-field controls: per group, Gaussian on its arrays scaled by
+// the group's largest value (no control if the field is zero)
 void addForcingControls(const Problem &P, std::vector<ControlSpec> &Ctls,
                         I8 Seed) {
-   if (P.Frc.empty())
-      return;
-   PassiveReal Mx = 0;
-   for (size_t J = 0; J < P.Frc.size(); ++J)
-      Mx = std::max(Mx, arrayStats(P.Frc[J], P.Frc0[J], -1).AbsMax);
-   if (Mx == 0)
-      return;
-   ControlSpec C{"WindStress", "random", false, {}, true, {}};
-   for (size_t J = 0; J < P.Frc.size(); ++J)
-      C.FDir.push_back(gaussField(P.Frc[J], P.Frc0[J], Mx, -1, Seed + J));
-   Ctls.push_back(C);
+   for (const std::string &G : ForcingGroup) {
+      PassiveReal Mx = 0;
+      for (size_t J = 0; J < P.Frc.size(); ++J)
+         if (P.FrcGroup[J] == G)
+            Mx = std::max(Mx, arrayStats(P.Frc[J], P.Frc0[J], -1).AbsMax);
+      if (Mx == 0)
+         continue;
+      ControlSpec C{G, "random", false, {}, true, {}};
+      for (size_t J = 0; J < P.Frc.size(); ++J)
+         C.FDir.push_back(P.FrcGroup[J] == G ? gaussField(P.Frc[J], P.Frc0[J],
+                                                          Mx, -1, Seed + J)
+                                             : HostVec(P.Frc0[J].size(), 0.0));
+      Ctls.push_back(C);
+   }
 }
 
 // The parameter-group controls active in this configuration (a group with a
@@ -2309,16 +2362,19 @@ int main(int argc, char **argv) {
       for (size_t J = 0; J < 3; ++J)
          P.Dir.push_back(
              initialDirection(P.S.All[P.S.Control[J]], P.C0[P.S.Control[J]]));
-      P.Frc  = forcingRefs();
+      P.Frc  = forcingRefs(P.FrcGroup);
       P.Frc0 = saveState(StateRefs{P.Frc, {}});
-      if (P.Cfg.Control == "WindStress") {
+      if (isForcingGroup(P.Cfg.Control)) {
          std::vector<ControlSpec> Fc;
          addForcingControls(P, Fc, 35);
-         if (Fc.empty())
-            ABORT_ERROR("ADDriver: Control WindStress needs the surface "
-                        "stress forcing (SfcStressForcingTendencyEnable, "
-                        "nonzero stress)");
-         P.FrcDir = Fc[0].FDir;
+         auto It = std::find_if(Fc.begin(), Fc.end(), [&](const auto &C) {
+            return C.Name == P.Cfg.Control;
+         });
+         if (It == Fc.end())
+            ABORT_ERROR("ADDriver: Control {} needs its forcing term enabled "
+                        "and a nonzero field",
+                        P.Cfg.Control);
+         P.FrcDir = It->FDir;
       }
       {
          auto *Mesh    = HorzMesh::getDefault();
