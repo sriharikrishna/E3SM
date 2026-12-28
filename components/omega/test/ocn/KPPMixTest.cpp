@@ -36,18 +36,18 @@ using namespace OMEGA;
 namespace {
 
 #ifdef SINGLE_PRECISION
-constexpr ConstReal RTol    = 2.0e-5_Real;
-constexpr ConstReal ATol    = 2.0e-6_Real;
-constexpr ConstReal BLDRTol = 2.0e-4_Real;
+OMEGA_CONSTANT ConstReal RTol    = 2.0e-5_Real;
+OMEGA_CONSTANT ConstReal ATol    = 2.0e-6_Real;
+OMEGA_CONSTANT ConstReal BLDRTol = 2.0e-4_Real;
 #else
-constexpr ConstReal RTol    = 2.0e-10_Real;
-constexpr ConstReal ATol    = 2.0e-12_Real;
-constexpr ConstReal BLDRTol = RTol;
+OMEGA_CONSTANT ConstReal RTol    = 2.0e-10_Real;
+OMEGA_CONSTANT ConstReal ATol    = 2.0e-12_Real;
+OMEGA_CONSTANT ConstReal BLDRTol = RTol;
 #endif
 
-constexpr ConstReal LayerThickness = 10.0_Real;
-constexpr ConstReal TestOSBLDepth  = 40.0_Real;
-constexpr I4 TestOSBLIndex         = 3;
+OMEGA_CONSTANT ConstReal LayerThickness = 10.0_Real;
+OMEGA_CONSTANT ConstReal TestOSBLDepth  = 40.0_Real;
+constexpr I4 TestOSBLIndex              = 3;
 
 std::unique_ptr<Clock> TestClock;
 Clock *TestClockPtr = nullptr;

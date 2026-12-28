@@ -81,6 +81,7 @@
 #include <array>
 #include <cfenv>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -116,11 +117,18 @@ PassiveReal globalMax(PassiveReal X) {
 }
 
 // Deterministic number in [0.5, 1.5) from a global index, layer and variable,
-// so directions and weights do not depend on the decomposition
+// so directions and weights do not depend on the decomposition. An integer
+// hash (splitmix64 finalizer), so it is also the same on every platform: a
+// floating-point hash such as frac(sin(x) * c) changes with FMA contraction
 PassiveReal weight(I8 GlobalID, I8 K, I8 Var) {
-   const PassiveReal S =
-       std::sin(GlobalID * 12.9898 + K * 78.233 + Var * 37.719) * 43758.5453;
-   return 0.5 + (S - std::floor(S));
+   using U64 = std::uint64_t;
+   U64 Z     = static_cast<U64>(GlobalID) * 0x9E3779B97F4A7C15ULL;
+   Z ^= static_cast<U64>(K) * 0xC2B2AE3D27D4EB4FULL;
+   Z ^= static_cast<U64>(Var) * 0x165667B19E3779F9ULL;
+   Z = (Z ^ (Z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+   Z = (Z ^ (Z >> 27)) * 0x94D049BB133111EBULL;
+   Z ^= Z >> 31;
+   return 0.5 + static_cast<PassiveReal>(Z >> 11) * 0x1.0p-53;
 }
 
 // Standard normal number from a global index, layer, variable and seed (Box-
@@ -348,8 +356,10 @@ void restoreState(const StateRefs &S, const Checkpoint &C) {
       S.All[A].set(C[A]);
 }
 
-// Number of entries of A and B whose bits differ (both NaN counts as equal)
-size_t countDiffs(const HostVec &A, const HostVec &B, PassiveReal &MaxAbs) {
+// Number of entries of A and B whose bits differ (both NaN counts as equal;
+// used by the reverse mode only)
+[[maybe_unused]] size_t countDiffs(const HostVec &A, const HostVec &B,
+                                   PassiveReal &MaxAbs) {
    size_t N = 0;
    for (size_t I = 0; I < A.size(); ++I) {
       if (std::memcmp(&A[I], &B[I], sizeof(PassiveReal)) != 0 &&
@@ -556,9 +566,6 @@ void captureSwitches(Switches &Sw) {
 // Global number of entries that differ between two switch logs, per kind
 struct SwitchFlips {
    PassiveReal Conv = 0, OSBL = 0, Shear = 0, Upwind = 0, FCT = 0;
-   // A branch of J switched (Suite mode: FCT, convection, KPP index, shear
-   // regime; the upwind sign is a kink, not counted)
-   bool switched() const { return Conv + OSBL + Shear + FCT > 0; }
 };
 
 SwitchFlips countFlips(const Switches &A, const Switches &B) {

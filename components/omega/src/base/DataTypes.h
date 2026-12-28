@@ -79,6 +79,17 @@ using ConstReal = PassiveReal;
 using ConstReal = Real;
 #endif
 
+/// Declares a namespace-scope ConstReal constant. CoDiPack's operators take a
+/// passive operand by reference, so device code that combines a constant
+/// with an active value needs a device copy of the constant: in the
+/// stateless-forward CUDA build the constants are also __device__ (a
+/// constexpr __device__ variable stays usable on the host).
+#if defined(OMEGA_AD_FORWARD_STATELESS) && defined(__CUDACC__)
+#define OMEGA_CONSTANT __device__ constexpr
+#else
+#define OMEGA_CONSTANT constexpr
+#endif
+
 /// Maps a scalar type to its passive (non-AD) counterpart: Real -> PassiveReal
 /// under CoDiPack, identity otherwise. Used where a type-generic code path
 /// needs a literal type (constexpr fill values, metadata).

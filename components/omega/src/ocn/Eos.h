@@ -30,6 +30,14 @@ enum class EosType {
    ConstantEos /// Constant specific volume equation of state
 };
 
+/// Normalization of the TEOS-10 polynomial (namespace scope: device code
+/// uses them as operands of active types, see OMEGA_CONSTANT)
+OMEGA_CONSTANT ConstReal Teos10SaNorm =
+    40.0 * SS0 / 35.0;                          ///< salinity scale (g/kg)
+OMEGA_CONSTANT ConstReal Teos10CtNorm = 40.0;   ///< temperature scale (degC)
+OMEGA_CONSTANT ConstReal Teos10DeltaS = 24.0;   ///< salinity offset (g/kg)
+OMEGA_CONSTANT ConstReal Teos10PNorm  = 1.0e-4; ///< pressure scale (1/dbar)
+
 /// TEOS10 75-term Polynomial Equation of State
 class Teos10Eos {
  public:
@@ -56,18 +64,13 @@ class Teos10Eos {
    /// with P the relative pressure in Pa. These are shared by the specific
    /// volume and by its derivatives, so that both are evaluated at exactly
    /// the same normalized state.
-   static constexpr ConstReal SaNorm =
-       40.0 * SS0 / 35.0;                      ///< salinity scale (g/kg)
-   static constexpr ConstReal CtNorm = 40.0;   ///< temperature scale (degC)
-   static constexpr ConstReal DeltaS = 24.0;   ///< salinity offset (g/kg)
-   static constexpr ConstReal PNorm  = 1.0e-4; ///< pressure scale (1/dbar)
 
    /// Convert relative pressure P [Pa] (gauge pressure, i.e. absolute
    /// pressure minus the standard atmosphere) to the dimensionless normalized
    /// pressure Pp of the polynomial. The helpers below take Pp rather than a
    /// dimensional pressure.
    KOKKOS_FUNCTION static Real calcNormPressure(const Real P) {
-      return P * Pa2Db * PNorm;
+      return P * Pa2Db * Teos10PNorm;
    }
 
    //   The functor takes the full arrays of specific volume (inout),
@@ -119,8 +122,8 @@ class Teos10Eos {
    /// Calculate pressure polynomial coefficients for TEOS-10
    KOKKOS_FUNCTION void calcPCoeffs(Real (&SpecVolPCoeffs)[6], const Real Ct,
                                     const Real Sa) const {
-      Real Ss = Math::sqrt((Sa + DeltaS) / SaNorm);
-      Real Tt = Ct / CtNorm;
+      Real Ss = Math::sqrt((Sa + Teos10DeltaS) / Teos10SaNorm);
+      Real Tt = Ct / Teos10CtNorm;
 
       /// Coefficients for the polynomial expansion
       constexpr ConstReal V000 = 1.0769995862e-03;
@@ -524,8 +527,8 @@ class Teos10Eos {
       Real DTtPCoeffs[5];
       Real DSsPCoeffs[5];
 
-      const Real Ss = Math::sqrt((Sa + DeltaS) / SaNorm);
-      const Real Tt = Ct / CtNorm;
+      const Real Ss = Math::sqrt((Sa + Teos10DeltaS) / Teos10SaNorm);
+      const Real Tt = Ct / Teos10CtNorm;
       const Real Pp = calcNormPressure(P);
 
       calcPCoeffs(SpecVolPCoeffs, Ct, Sa);
@@ -537,11 +540,12 @@ class Teos10Eos {
       /// Chain rule from the normalized variables of the polynomial to the
       /// physical ones: dTt/dCt = 1 / CtNorm, dSs/dSa = 1 / (2 SaNorm Ss),
       /// and dPp/dP = PNorm * Pa2Db.
-      SpecVolDCt = calcDeltaDeriv(DTtPCoeffs, Pp) / CtNorm;
-      SpecVolDSa = calcDeltaDeriv(DSsPCoeffs, Pp) * 0.5_Real / (SaNorm * Ss);
-      SpecVolDP  = (calcRefProfileDPp(Pp) * PNorm +
-                    calcDeltaDPp(SpecVolPCoeffs, Pp) * PNorm) *
-                   Pa2Db;
+      SpecVolDCt = calcDeltaDeriv(DTtPCoeffs, Pp) / Teos10CtNorm;
+      SpecVolDSa =
+          calcDeltaDeriv(DSsPCoeffs, Pp) * 0.5_Real / (Teos10SaNorm * Ss);
+      SpecVolDP = (calcRefProfileDPp(Pp) * Teos10PNorm +
+                   calcDeltaDPp(SpecVolPCoeffs, Pp) * Teos10PNorm) *
+                  Pa2Db;
    }
 
    /// Calculate the TEOS-10 specific volume and its three first derivatives
@@ -2190,14 +2194,13 @@ class Teos10BruntVaisalaFreqSq {
 
       Real DTtPCoeffs[5];
 
-      const Real Ss = Math::sqrt((Sa + Teos10Eos::DeltaS) / Teos10Eos::SaNorm);
-      const Real Tt = Ct / Teos10Eos::CtNorm;
+      const Real Ss = Math::sqrt((Sa + Teos10DeltaS) / Teos10SaNorm);
+      const Real Tt = Ct / Teos10CtNorm;
 
       Teos10Eos::calcPCoeffsDTt(DTtPCoeffs, Ss, Tt);
 
       const Real Pp = Teos10Eos::calcNormPressure(P);
-      return Teos10Eos::calcDeltaDeriv(DTtPCoeffs, Pp) /
-             (Teos10Eos::CtNorm * Sp);
+      return Teos10Eos::calcDeltaDeriv(DTtPCoeffs, Pp) / (Teos10CtNorm * Sp);
    }
 
    /// Calculate beta (the haline contraction coefficient) for the squared
@@ -2210,14 +2213,14 @@ class Teos10BruntVaisalaFreqSq {
 
       Real DSsPCoeffs[5];
 
-      const Real Ss = Math::sqrt((Sa + Teos10Eos::DeltaS) / Teos10Eos::SaNorm);
-      const Real Tt = Ct / Teos10Eos::CtNorm;
+      const Real Ss = Math::sqrt((Sa + Teos10DeltaS) / Teos10SaNorm);
+      const Real Tt = Ct / Teos10CtNorm;
 
       Teos10Eos::calcPCoeffsDSs(DSsPCoeffs, Ss, Tt);
 
       const Real Pp = Teos10Eos::calcNormPressure(P);
       return -0.5_Real * Teos10Eos::calcDeltaDeriv(DSsPCoeffs, Pp) /
-             (Teos10Eos::SaNorm * Ss * Sp);
+             (Teos10SaNorm * Ss * Sp);
    }
 
  private:

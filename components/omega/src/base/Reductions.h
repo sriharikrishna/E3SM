@@ -2723,10 +2723,15 @@ template <class T> struct PassiveDataType<T *> {
 
 /// Passive copy of a Real View with the same layout and memory space
 template <typename T, typename ML, typename MS>
-auto passiveCopy(const Kokkos::View<T, ML, MS> &A) {
-   using DataT = typename PassiveDataType<
-       typename Kokkos::View<T, ML, MS>::non_const_data_type>::type;
-   Kokkos::View<DataT, ML, MS> P(
+using PassiveViewOf =
+    Kokkos::View<typename PassiveDataType<typename Kokkos::View<
+                     T, ML, MS>::non_const_data_type>::type,
+                 ML, MS>;
+// (explicit return type: CUDA does not allow an extended lambda in a function
+// with a deduced return type)
+template <typename T, typename ML, typename MS>
+PassiveViewOf<T, ML, MS> passiveCopy(const Kokkos::View<T, ML, MS> &A) {
+   PassiveViewOf<T, ML, MS> P(
        Kokkos::view_alloc(Kokkos::WithoutInitializing, "PassiveCopy"),
        A.layout());
    const size_t N = A.span();

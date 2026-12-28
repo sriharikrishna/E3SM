@@ -46,31 +46,34 @@ constexpr int NVertLayers   = 60;
 constexpr int NVertLayersP1 = NVertLayers + 1;
 
 /// Values to test against
-const Real VertDiffExpValueN =
+OMEGA_CONSTANT ConstReal VertDiffExpValueN =
     1.00501; // Expected value for diffusivity for positive BVF
-const Real VertViscExpValueN =
+OMEGA_CONSTANT ConstReal VertViscExpValueN =
     1.0051; // Expected value for viscosity for positive BVF
-const Real VertDiffExpValueP =
+OMEGA_CONSTANT ConstReal VertDiffExpValueP =
     0.003882748571163051; // Expected value for diffusivity for negative BVF
-const Real VertViscExpValueP =
+OMEGA_CONSTANT ConstReal VertViscExpValueP =
     0.003972748571163051; // Expected value for viscosity for negative BVF
-const Real VertDiffBackExp =
+OMEGA_CONSTANT ConstReal VertDiffBackExp =
     1.0e-5; // Expected value for background diffusivity
-const Real VertViscBackExp = 1.0e-4; // Expected value for background viscosity
-const Real VertConvExp =
+OMEGA_CONSTANT ConstReal VertViscBackExp =
+    1.0e-4; // Expected value for background viscosity
+OMEGA_CONSTANT ConstReal VertConvExp =
     1.0; // Expected value for convective diffusivity/viscosity
-const Real VertShearExp =
+OMEGA_CONSTANT ConstReal VertShearExp =
     0.00387274859; // Expected value for shear diffusivity/viscosity
-const Real VertShearBaseExp =
-    0.005;                   // Expected value for shear diffusivity/viscosity
-const Real RiExpValue = 0.2; // Expected value for gradient Richardson number
+OMEGA_CONSTANT ConstReal VertShearBaseExp =
+    0.005; // Expected value for shear diffusivity/viscosity
+OMEGA_CONSTANT ConstReal RiExpValue =
+    0.2; // Expected value for gradient Richardson number
 
 /// Test input values
-const Real BVFP = 0.1;  // Positive Brunt-Vaisala frequency in s^-2
-const Real BVFN = -0.1; // Negative Brunt-Vaisala frequency in s^-2
-const Real NV   = 1.0;  // Normal velocity in m/s
-const Real TV   = 1.0;  // Tangential velocity in m/s
-const Real RTol = 1e-7; // Relative tolerance for isApprox checks
+OMEGA_CONSTANT ConstReal BVFP = 0.1; // Positive Brunt-Vaisala frequency in s^-2
+OMEGA_CONSTANT ConstReal BVFN =
+    -0.1;                            // Negative Brunt-Vaisala frequency in s^-2
+OMEGA_CONSTANT ConstReal NV   = 1.0; // Normal velocity in m/s
+OMEGA_CONSTANT ConstReal TV   = 1.0; // Tangential velocity in m/s
+OMEGA_CONSTANT ConstReal RTol = 1e-7; // Relative tolerance for isApprox checks
 
 /// The initialization routine for VertMix testing. It calls various
 /// init routines, including the creation of the default decomposition.
@@ -1197,9 +1200,9 @@ void testInteriorSnapshotForMatchBoth() {
 const std::string ImplicitStateName = "VertMixImplicitTest";
 
 /// Test input values for the implicit vertical mixing tests
-constexpr ConstReal ImplicitNV   = 0.3;    // Normal velocity scale in m/s
-constexpr ConstReal ImplicitDrag = 1.0e-3; // Bottom drag coefficient
-constexpr ConstReal ImplicitViscSc =
+OMEGA_CONSTANT ConstReal ImplicitNV   = 0.3;    // Normal velocity scale in m/s
+OMEGA_CONSTANT ConstReal ImplicitDrag = 1.0e-3; // Bottom drag coefficient
+OMEGA_CONSTANT ConstReal ImplicitViscSc =
     1.0e-3; // Vertical viscosity scale in m^2/s
 
 /// Relative tolerance for comparing implicit solve results with expected

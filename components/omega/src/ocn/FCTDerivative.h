@@ -34,6 +34,7 @@
 
 #include "DataTypes.h"
 #include "MathUtils.h"
+#include <limits>
 
 namespace OMEGA {
 namespace FCTDeriv {
@@ -48,8 +49,8 @@ struct Option {
 
 #ifdef USE_CODIPACK
 
-/// smallest positive normal double, keeps Tau > 0
-constexpr PassiveReal TinyTau = 2.2250738585072014e-308;
+/// smallest positive normal number, keeps Tau > 0
+constexpr PassiveReal TinyTau = std::numeric_limits<PassiveReal>::min();
 
 /// The value X with the derivative of A (A = X up to the tie tolerance). A
 /// zero X is returned as is (X + 0 would turn -0 into +0). The value is X

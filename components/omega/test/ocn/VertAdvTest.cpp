@@ -29,8 +29,8 @@
 
 using namespace OMEGA;
 
-constexpr ConstReal Alpha  = 0.197_Real; // random phase angle
-constexpr ConstReal Length = 1024._Real;
+OMEGA_CONSTANT ConstReal Alpha  = 0.197_Real; // random phase angle
+OMEGA_CONSTANT ConstReal Length = 1024._Real;
 
 // Test function used for tendTest
 KOKKOS_FUNCTION Real testFunc(const Real X) {

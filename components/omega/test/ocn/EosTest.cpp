@@ -43,36 +43,38 @@ using namespace OMEGA;
 constexpr int NVertLayers = 60;
 
 /// Published values (TEOS-10 and linear) to test against
-const ConstReal TeosSVExpValue =
+OMEGA_CONSTANT ConstReal TeosSVExpValue =
     0.0009732819628; // Expected value for TEOS-10 specific volume
-const Real LinearExpValue =
+OMEGA_CONSTANT ConstReal LinearExpValue =
     0.0009784735812133072; // Expected value for Linear specific volume
-const Real ConstantExpValue =
+OMEGA_CONSTANT ConstReal ConstantExpValue =
     1.0_Real / RhoSw; // Expected value for constant specific volume
-const Real TeosBVFExpValue =
+OMEGA_CONSTANT ConstReal TeosBVFExpValue =
     0.020913834194283325; // Expected value for TEOS-10 squared Brunt-Vaisala
                           // frequency
-const Real LinearBVFExpValue =
+OMEGA_CONSTANT ConstReal LinearBVFExpValue =
     0.017382842633545097; // Expected value for Linear squared Brunt-Vaisala
                           // frequency
-const Real GswBVFExpValue =
+OMEGA_CONSTANT ConstReal GswBVFExpValue =
     0.02081197958166906; // Expected value from GSW-C library
 
 /// Linear EOS coefficients, matching the Linear subsection of the Eos group in
 /// the test configuration. The expected derivatives follow from
 /// SpecVol = 1 / (RhoT0S0 + DRhodT * Ct + DRhodS * Sa).
-const Real LinearDRhodT      = -0.2;
-const Real LinearDRhodS      = 0.8;
-const Real LinearDCtExpValue = -LinearDRhodT * LinearExpValue * LinearExpValue;
-const Real LinearDSaExpValue = -LinearDRhodS * LinearExpValue * LinearExpValue;
+OMEGA_CONSTANT ConstReal LinearDRhodT = -0.2;
+OMEGA_CONSTANT ConstReal LinearDRhodS = 0.8;
+OMEGA_CONSTANT ConstReal LinearDCtExpValue =
+    -LinearDRhodT * LinearExpValue * LinearExpValue;
+OMEGA_CONSTANT ConstReal LinearDSaExpValue =
+    -LinearDRhodS * LinearExpValue * LinearExpValue;
 
 /// Test input values
-const ConstReal Sa = 30.0;  // Absolute Salinity in g/kg
-const ConstReal Ct = 10.0;  // Conservative Temperature in degC
-const ConstReal P  = 1.0e7; // Pressure in Pa (1000 dbar)
+OMEGA_CONSTANT ConstReal Sa = 30.0;  // Absolute Salinity in g/kg
+OMEGA_CONSTANT ConstReal Ct = 10.0;  // Conservative Temperature in degC
+OMEGA_CONSTANT ConstReal P  = 1.0e7; // Pressure in Pa (1000 dbar)
 
-const I4 KDisp  = 1;     // Displate parcel to K=1 for TEOS-10 eos
-const Real RTol = 1e-10; // Relative tolerance for isApprox checks
+const I4 KDisp                = 1;     // Displate parcel to K=1 for TEOS-10 eos
+OMEGA_CONSTANT ConstReal RTol = 1e-10; // Relative tolerance for isApprox checks
 
 /// States spanning the oceanographic range and its corners, used by the
 /// specific volume derivative checks. The fresh end is included because that
@@ -91,7 +93,7 @@ const ConstReal PTest[NPTest]   = {0.0,   1.0e6, 1.0e7,
 /// GSW-C library. Omega and GSW-C evaluate the same polynomial in different
 /// arrangements, so a few ulp of disagreement is expected; anything larger
 /// than this means a term has been dropped or mis-scaled.
-const Real DerivRTol = 1e-12;
+OMEGA_CONSTANT ConstReal DerivRTol = 1e-12;
 
 /// The pressure derivative needs a looser tolerance, and the reason is on the
 /// GSW-C side rather than ours. GSW-C evaluates its v_P from a table of
@@ -103,18 +105,18 @@ const Real DerivRTol = 1e-12;
 /// around 1e-16. This tolerance therefore bounds GSW-C's rounding, not ours;
 /// it is still far tighter than any real mistake would produce, and the
 /// finite-difference check below pins the value independently.
-const Real DerivDPRTol = 1e-10;
+OMEGA_CONSTANT ConstReal DerivDPRTol = 1e-10;
 
 /// The temperature derivative passes through zero near the density maximum of
 /// nearly fresh water, where a relative tolerance means nothing. This absolute
 /// floor sits well above the roundoff of the polynomial sum that forms it
 /// (terms of order 1e-5, so roundoff of order 1e-21) and far below any value
 /// of physical interest (order 1e-7).
-const Real DerivDCtATol = 1e-19;
+OMEGA_CONSTANT ConstReal DerivDCtATol = 1e-19;
 
 /// Likewise for the thermal expansion coefficient, which is the temperature
 /// derivative divided by the specific volume (order 1e-3).
-const Real AlphaATol = 1e-16;
+OMEGA_CONSTANT ConstReal AlphaATol = 1e-16;
 
 /// The initialization routine for Eos testing. It calls various
 /// init routines, including the creation of the default decomposition.
@@ -1387,8 +1389,8 @@ void checkValueGswcCtFreezing() {
    const Real RTol = 1e-10;
 
    constexpr ConstReal SaturationFrac = 0.0;
-   constexpr ConstReal P              = 5.0e6; // Pressure in Pa (500 dbar)
-   constexpr ConstReal Sa             = 32.0;
+   const ConstReal P                  = 5.0e6; // Pressure in Pa (500 dbar)
+   const ConstReal Sa                 = 32.0;
 
    /// Get freezing temperature from GSW-C library
    double CtFreezGswc = gsw_ct_freezing_poly(Sa, P * Pa2Db, SaturationFrac);

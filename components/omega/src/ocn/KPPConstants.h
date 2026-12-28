@@ -28,11 +28,11 @@ namespace OMEGA::KPP {
 
 /// Transition zeta for momentum: below this value, strongly-unstable formula
 /// is used. Default: -0.2 (CVMix default).
-constexpr ConstReal ZetaM = -0.2_Real;
+OMEGA_CONSTANT ConstReal ZetaM = -0.2_Real;
 
 /// Transition zeta for scalars: below this value, strongly-unstable formula
 /// is used. Default: -1.0 (CVMix default).
-constexpr ConstReal ZetaS = -1.0_Real;
+OMEGA_CONSTANT ConstReal ZetaS = -1.0_Real;
 
 // The four constants below are fixed by requiring the strongly-unstable
 // branch to match the weakly-unstable branch in value at the transition zeta.
@@ -40,38 +40,38 @@ constexpr ConstReal ZetaS = -1.0_Real;
 // field data for the surface layer under varying forcing conditions
 //
 /// a_m = (1-16*ZetaM)^{-0.25} * (1 - 4*ZetaM)
-constexpr ConstReal AMoM = 1.2573615702_Real;
+OMEGA_CONSTANT ConstReal AMoM = 1.2573615702_Real;
 /// c_m = (1-16*ZetaM)^{-0.25} * 12
-constexpr ConstReal CMoM = 8.3824104679_Real;
+OMEGA_CONSTANT ConstReal CMoM = 8.3824104679_Real;
 
 /// a_s = sqrt(1-16*ZetaS) * (1 + 8*ZetaS)  (can be negative)
-constexpr ConstReal AMoS = -28.8617393793_Real;
+OMEGA_CONSTANT ConstReal AMoS = -28.8617393793_Real;
 /// c_s = 24 * sqrt(1-16*ZetaS)
-constexpr ConstReal CMoS = 98.9545350148_Real;
+OMEGA_CONSTANT ConstReal CMoS = 98.9545350148_Real;
 
 /// Surface value of the momentum shape function (dimensionless)
-constexpr ConstReal HuOn = 0.03_Real;
+OMEGA_CONSTANT ConstReal HuOn = 0.03_Real;
 
 /// Floor on friction velocity (m/s). Keeps the turbulent velocity scales and
 /// the Monin-Obukhov length finite in near-calm conditions.
-constexpr ConstReal MinUStar = 1.0e-4_Real;
+OMEGA_CONSTANT ConstReal MinUStar = 1.0e-4_Real;
 
 // ===========================================================================
 // Numerical Safeguards
 // ===========================================================================
 
 /// Generic tolerance for zero checks and degenerate geometric intervals
-constexpr ConstReal NumericalTolerance = 1.0e-12_Real;
+OMEGA_CONSTANT ConstReal NumericalTolerance = 1.0e-12_Real;
 
 /// Effectively nonzero denominator used where no physical floor is intended
-constexpr ConstReal Tiny = 1.0e-20_Real;
+OMEGA_CONSTANT ConstReal Tiny = 1.0e-20_Real;
 
 /// Minimum unresolved turbulent shear squared (m^2/s^2) in the bulk Ri
 /// denominator
-constexpr ConstReal MinUnresolvedShearSq = 1.0e-10_Real;
+OMEGA_CONSTANT ConstReal MinUnresolvedShearSq = 1.0e-10_Real;
 
 /// Minimum Stokes drift (m/s) used to keep the Langmuir number finite
-constexpr ConstReal MinStokesDrift = 1.0e-8_Real;
+OMEGA_CONSTANT ConstReal MinStokesDrift = 1.0e-8_Real;
 
 // ==========================================================================
 // Ocean Surface Boundary Layer (OSBL) Parameters
@@ -82,16 +82,16 @@ constexpr ConstReal MinStokesDrift = 1.0e-8_Real;
 ///
 /// Critical bulk Richardson number defining the OSBL base
 /// REFERENCES: Large et al. (1994) Eq. (21)
-constexpr ConstReal CriticalRi = 0.25_Real;
+OMEGA_CONSTANT ConstReal CriticalRi = 0.25_Real;
 
 /// Minimum OSBL depth under sea ice (m), applied above IceSuppressThresh
-constexpr ConstReal MinOSBLUnderIce = 5.0_Real;
+OMEGA_CONSTANT ConstReal MinOSBLUnderIce = 5.0_Real;
 
 /// Ice fraction above which Langmuir enhancement is disabled
-constexpr ConstReal IceFracThresh = 0.05_Real;
+OMEGA_CONSTANT ConstReal IceFracThresh = 0.05_Real;
 
 /// Ice fraction above which the minimum OSBL depth is enforced
-constexpr ConstReal IceSuppressThresh = 0.15_Real;
+OMEGA_CONSTANT ConstReal IceSuppressThresh = 0.15_Real;
 
 // ==========================================================================
 // Surface Layer Parameters
@@ -100,15 +100,15 @@ constexpr ConstReal IceSuppressThresh = 0.15_Real;
 /// Surface layer extent as a fraction of the trial OSBL depth (epsilon in
 /// Large et al. 1994). Reference values entering the bulk Richardson number
 /// are averaged over the top SurfaceLayerExtent * d of the column.
-constexpr ConstReal SurfaceLayerExtent = 0.1_Real;
+OMEGA_CONSTANT ConstReal SurfaceLayerExtent = 0.1_Real;
 
 /// Depth (m) above which absorbed penetrating shortwave counts toward the
 /// KPP surface buoyancy flux and the non-local temperature flux
-constexpr ConstReal SurfaceBuoyancyDepth = 1.0_Real;
+OMEGA_CONSTANT ConstReal SurfaceBuoyancyDepth = 1.0_Real;
 
 /// Empirical convective velocity coefficient in the turbulent velocity scale
 /// w_s = (u*^3 + ConvectiveVelFac * max(-B_0,0) * h)^(1/3)
-constexpr ConstReal ConvectiveVelFac = 0.35_Real;
+OMEGA_CONSTANT ConstReal ConvectiveVelFac = 0.35_Real;
 
 // ==========================================================================
 // KPP Shape and Stability Functions

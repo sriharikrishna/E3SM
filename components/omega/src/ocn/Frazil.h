@@ -169,7 +169,8 @@ class FrazilMelt {
           AccEIce >= 0.0_Real) { // below calculations assume sign
          Kokkos::printf("FrazilMelt: Invalid accumulator signs: AccMIce=%g, "
                         "AccMLiq=%g, AccELiq=%g, AccEIce=%g\n",
-                        AccMIce, AccMLiq, AccELiq, AccEIce);
+                        passive(AccMIce), passive(AccMLiq), passive(AccELiq),
+                        passive(AccEIce));
          Kokkos::abort("FrazilMelt: Invalid accumulator signs");
       }
 
@@ -225,8 +226,9 @@ class FrazilMelt {
          Kokkos::printf("FrazilMelt: invalid equilibrium for AbsSalinity=%g, "
                         "ConservTemp=%g, Pressure=%g, PseudoThickness=%g, "
                         "CtFreezing=%g\n",
-                        AbsSalinity, ConservTemp, Pressure, PseudoThickness,
-                        CtFreezing);
+                        passive(AbsSalinity), passive(ConservTemp),
+                        passive(Pressure), passive(PseudoThickness),
+                        passive(CtFreezing));
          Kokkos::abort("FrazilMelt: invalid equilibrium");
       }
 
@@ -309,7 +311,8 @@ class FrazilFormation {
          Kokkos::printf("FrazilFormation: invalid equilibrium for "
                         "AbsSalinity=%g, ConservTemp=%g, Pressure=%g, "
                         "PseudoThickness=%g\n",
-                        AbsSalinity, ConservTemp, Pressure, PseudoThickness);
+                        passive(AbsSalinity), passive(ConservTemp),
+                        passive(Pressure), passive(PseudoThickness));
          Kokkos::abort("FrazilFormation: invalid equilibrium");
       }
 

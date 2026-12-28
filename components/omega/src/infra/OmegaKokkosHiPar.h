@@ -301,12 +301,46 @@ KOKKOS_FUNCTION void parallelReduceInner(const TeamMember &Team, int UpperBound,
 
 // parallelScanInner
 
+#if defined(OMEGA_AD_FORWARD_STATELESS) && defined(KOKKOS_ENABLE_CUDA)
+// Value type of a scan functor F(int, V &, bool)
+template <class M> struct ScanValueOf {
+   using type = void;
+};
+template <class C, class Rt, class I, class V, class B>
+struct ScanValueOf<Rt (C::*)(I, V &, B) const> {
+   using type = V;
+};
+#endif
+
 template <class F, class... R>
 KOKKOS_FUNCTION void parallelScanInner(const TeamMember &Team, Range Rng,
                                        F &&Functor, R &&...Reducers) {
-   const auto Policy = Kokkos::TeamThreadRange(Team, Rng.First, Rng.Last + 1);
-   Kokkos::parallel_scan(Policy, std::forward<F>(Functor),
-                         std::forward<R>(Reducers)...);
+#if defined(OMEGA_AD_FORWARD_STATELESS) && defined(KOKKOS_ENABLE_CUDA)
+   // Kokkos' CUDA team scan keeps accum + local in an auto variable, which
+   // for a CoDiPack type is an expression object that the functor cannot take
+   // as Real &: scan a Real on one thread of the team, in index order (as the
+   // serial back end does), and broadcast the total
+   using V = typename ScanValueOf<
+       decltype(&std::remove_reference_t<F>::operator())>::type;
+   if constexpr (std::is_same_v<V, Real>) {
+      Real Total;
+      Kokkos::single(
+          Kokkos::PerTeam(Team),
+          [&](Real &Acc) {
+             Acc = 0;
+             for (int I = Rng.First; I <= Rng.Last; ++I)
+                Functor(I, Acc, true);
+          },
+          Total);
+      ((Reducers = Total), ...);
+   } else
+#endif
+   {
+      const auto Policy =
+          Kokkos::TeamThreadRange(Team, Rng.First, Rng.Last + 1);
+      Kokkos::parallel_scan(Policy, std::forward<F>(Functor),
+                            std::forward<R>(Reducers)...);
+   }
 }
 
 template <class F, class... R>

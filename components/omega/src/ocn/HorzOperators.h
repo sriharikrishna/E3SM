@@ -337,7 +337,7 @@ class SecondDerivativeOnCell {
          const auto IEdge = EdgesOnCell[I];
          Angle2D[I]       = AngleEdge(IEdge);
          if (ICell != CellsOnEdge(IEdge, 0))
-            Angle2D[I] -= Pii;
+            Angle2D[I] -= R8(Pii); // a copy: device code cannot bind Pii
          XP[I] = DcEdge(IEdge) * Math::cos(Angle2D[I]);
          YP[I] = DcEdge(IEdge) * Math::sin(Angle2D[I]);
       }
@@ -366,13 +366,13 @@ class SecondDerivativeOnCell {
          ZC[I]        = ZCell(J) / sphereRadius;
       }
       if (Math::isApprox(Math::abs(ZC[0]), 1.0_Real))
-         ThetaAbs = Pii / 2._Real;
+         ThetaAbs = R8(Pii) / 2._Real;
       else if (1 - ZC[0] < 1.0e-6_Real)
-         ThetaAbs = Pii / 2._Real - (1 - ZC[0]) * Math::atan2(YC[0], XC[0]);
+         ThetaAbs = R8(Pii) / 2._Real - (1 - ZC[0]) * Math::atan2(YC[0], XC[0]);
       else
          ThetaAbs =
-             Pii / 2._Real - sphere_angle(XC[0], YC[0], ZC[0], XC[1], YC[1],
-                                          ZC[1], 0._Real, 0._Real, 1._Real);
+             R8(Pii) / 2._Real - sphere_angle(XC[0], YC[0], ZC[0], XC[1], YC[1],
+                                              ZC[1], 0._Real, 0._Real, 1._Real);
 
       for (int I = 0; I < NEdges; ++I) {
          int Ip1 = I + 1, Ip2 = I + 2;

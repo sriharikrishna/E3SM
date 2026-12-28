@@ -32,7 +32,7 @@
 using namespace OMEGA;
 
 // misc. variables for testing
-const Real RefReal = 3.0;
+OMEGA_CONSTANT ConstReal RefReal = 3.0;
 
 //------------------------------------------------------------------------------
 // The initialization routine for Tracers testing. It calls various

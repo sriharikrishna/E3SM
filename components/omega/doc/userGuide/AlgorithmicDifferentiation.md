@@ -223,3 +223,10 @@ Frozen also drops the real response of the boundary-layer depth to its
 inputs, for example to the wind stress through the friction velocity. In the
 single-column kpp_combined case, Taylor tests of the wind stress pass with
 Stock and fail with Frozen. Use Stock when that response matters.
+
+A CPU and a GPU build differ in round-off (fused multiply-adds, reduction
+order), and that is enough to move the Stock limiter factors to the other
+side of a kink. In forward mode on 4 tasks, tracer-control gradients of the
+baroclinic channel and of an icosahedral correlated-tracers case differed
+between CPU and GPU by up to 8% with Stock and agreed to 5e-8 with Band.
+Use Band when gradients are compared across back ends.

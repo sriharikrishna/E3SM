@@ -1237,14 +1237,16 @@ class TracerHorzAdvOnCell {
              "Horizontal minimum out of bounds on cell %d, level %d "
              "new tracer value %lg is smaller than previous tracer minimum "
              "%lg\n",
-             ICell, K, TracerCur(ICell, K), TracerMin(ICell, K));
+             ICell, K, passive(TracerCur(ICell, K)),
+             passive(TracerMin(ICell, K)));
       }
       if (TracerCur(ICell, K) > TracerMax(ICell, K) + Eps) {
          Kokkos::printf(
              "Horizontal maximum out of bounds on cell %d, level %d "
              "new tracer value %lg is larger than previous tracer maximum "
              "%lg\n",
-             ICell, K, TracerCur(ICell, K), TracerMax(ICell, K));
+             ICell, K, passive(TracerCur(ICell, K)),
+             passive(TracerMax(ICell, K)));
       }
    }
 
