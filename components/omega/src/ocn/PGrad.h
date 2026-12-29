@@ -208,8 +208,12 @@ class BarotropicPressureGradOnEdge {
 
       // Computing the depth-mean specific volume times the barotropic pressure
       // anomaly gradient on edges and adding it to every active vertical layer
-      const I4 KMin        = MinLayerEdgeBot(IEdge);
-      const I4 KMax        = MaxLayerEdgeTop(IEdge);
+      const I4 KMin = MinLayerEdgeBot(IEdge);
+      const I4 KMax = MaxLayerEdgeTop(IEdge);
+      // No active layers: skip the gradient, whose cell values may be fill
+      // values (it can overflow in single precision)
+      if (KMax < KMin)
+         return;
       const I4 ICell0      = CellsOnEdge(IEdge, 0);
       const I4 ICell1      = CellsOnEdge(IEdge, 1);
       const Real InvDcEdge = 1._Real / DcEdge(IEdge);

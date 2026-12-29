@@ -147,7 +147,10 @@ Limitations:
 
 The AD builds trap floating-point exceptions (divide by zero, invalid,
 overflow) in both drivers. Set the environment variable `OMEGA_NO_FPE_TRAP` to
-turn the trap off.
+turn the trap off. In single precision, cells whose tracers hold the netCDF
+fill value (for example the barotropic gyre, whose initial-state stream does
+not read the tracers) overflow in the tracer update, so such configurations
+need the trap off.
 
 ### Derivative options
 
