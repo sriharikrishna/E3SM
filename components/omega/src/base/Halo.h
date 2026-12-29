@@ -55,6 +55,55 @@ using HaloBuf     = Array1DR8;
 using HostHaloBuf = HostArray1DR8;
 #endif
 
+/// Buffer entries per array element. Under CoDiPack an array that is not Real
+/// is carried in the passive values of the entries (only those are sent),
+/// in as many entries as its size needs (two for I8 and R8 with single
+/// precision); otherwise one entry.
+template <typename ValType> constexpr int haloSlots() {
+#ifdef USE_CODIPACK
+   if constexpr (!std::is_same_v<ValType, Real>)
+      return (sizeof(ValType) + sizeof(PassiveReal) - 1) / sizeof(PassiveReal);
+#endif
+   return 1;
+}
+
+/// Store Val in the buffer entries Dst[0, haloSlots<ValType>())
+template <typename ValType>
+KOKKOS_INLINE_FUNCTION void haloPut(HaloBufReal *Dst, const ValType &Val) {
+#ifdef USE_CODIPACK
+   if constexpr (!std::is_same_v<ValType, Real>) {
+      constexpr int N     = haloSlots<ValType>();
+      PassiveReal Part[N] = {};
+      memcpy(Part, &Val, sizeof(ValType));
+      for (int S = 0; S < N; ++S)
+         Dst[S] = Part[S];
+      return;
+   }
+#endif
+   HaloBufReal RVal;
+   memcpy(&RVal, &Val, sizeof(ValType));
+   Dst[0] = RVal;
+}
+
+/// The value stored by haloPut in Src[0, haloSlots<ValType>())
+template <typename ValType>
+KOKKOS_INLINE_FUNCTION ValType haloGet(const HaloBufReal *Src) {
+   ValType Val;
+#ifdef USE_CODIPACK
+   if constexpr (!std::is_same_v<ValType, Real>) {
+      constexpr int N = haloSlots<ValType>();
+      PassiveReal Part[N];
+      for (int S = 0; S < N; ++S)
+         Part[S] = Src[S].getValue();
+      memcpy(&Val, Part, sizeof(ValType));
+      return Val;
+   }
+#endif
+   const HaloBufReal RVal = Src[0];
+   memcpy(&Val, &RVal, sizeof(ValType));
+   return Val;
+}
+
 /// MPI datatype of HaloBufReal (a MeDiPack type handle under CoDiPack)
 inline auto haloBufMPIType() {
 #ifdef USE_CODIPACK
@@ -330,12 +379,13 @@ class Halo {
    packBuffer(const T &Array,      ///< [in] 1D Kokkos array of any type
               const I4 CurNeighbor ///< [in] current neighbor
    ) {
-      using ValType = typename T::non_const_value_type;
+      using ValType       = typename T::non_const_value_type;
+      constexpr int Slots = haloSlots<ValType>();
 
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].SendLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
 
-      const I4 BufferSize = LocList.NTot;
+      const I4 BufferSize = LocList.NTot * TotSize;
 
       if (devBufferPUP(Array)) {
          OMEGA_SCOPE(LocIndex, LocList.Index);
@@ -344,9 +394,7 @@ class Halo {
          parallelFor(
              {LocList.NTot}, KOKKOS_LAMBDA(int IExch) {
                 const ValType Val = Array(LocIndex(IExch));
-                HaloBufReal RVal;
-                memcpy(&RVal, &Val, sizeof(ValType));
-                LocBuff(IExch) = RVal;
+                haloPut(&LocBuff(IExch * Slots), Val);
              });
       } else {
          OMEGA_SCOPE(LocIndexH, LocList.IndexH);
@@ -354,9 +402,7 @@ class Halo {
          OMEGA_SCOPE(LocBuffH, Neighbors[CurNeighbor].SendBufferH);
          for (int IExch = 0; IExch < LocList.NTot; ++IExch) {
             const ValType Val = Array(LocIndexH(IExch));
-            HaloBufReal RVal;
-            memcpy(&RVal, &Val, sizeof(ValType));
-            LocBuffH(IExch) = RVal;
+            haloPut(&LocBuffH(IExch * Slots), Val);
          }
       }
    }
@@ -368,6 +414,8 @@ class Halo {
    ) {
 
       using ValType = typename T::non_const_value_type;
+
+      constexpr int Slots = haloSlots<ValType>();
 
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].SendLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
@@ -384,10 +432,8 @@ class Halo {
          parallelFor(
              {LocList.NTot, NJ}, KOKKOS_LAMBDA(int IExch, int J) {
                 const ValType Val = Array(LocIndex(IExch), J);
-                HaloBufReal RVal;
-                memcpy(&RVal, &Val, sizeof(ValType));
-                const I4 IBuff = IExch * NJ + J;
-                LocBuff(IBuff) = RVal;
+                const I4 IBuff    = IExch * NJ + J;
+                haloPut(&LocBuff(IBuff * Slots), Val);
              });
       } else {
          OMEGA_SCOPE(LocIndexH, LocList.IndexH);
@@ -397,9 +443,7 @@ class Halo {
             for (int J = 0; J < NJ; ++J) {
                const I4 IBuff    = IExch * NJ + J;
                const ValType Val = Array(LocIndexH(IExch), J);
-               HaloBufReal RVal;
-               memcpy(&RVal, &Val, sizeof(ValType));
-               LocBuffH(IBuff) = RVal;
+               haloPut(&LocBuffH(IBuff * Slots), Val);
             }
          }
       }
@@ -412,6 +456,8 @@ class Halo {
    ) {
 
       using ValType = typename T::non_const_value_type;
+
+      constexpr int Slots = haloSlots<ValType>();
 
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].SendLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
@@ -430,10 +476,8 @@ class Halo {
          parallelFor(
              {NK, NTotList, NJ}, KOKKOS_LAMBDA(int K, int IExch, int J) {
                 const ValType Val = Array(K, LocIndex(IExch), J);
-                HaloBufReal RVal;
-                memcpy(&RVal, &Val, sizeof(ValType));
-                const I4 IBuff = (K * NTotList + IExch) * NJ + J;
-                LocBuff(IBuff) = RVal;
+                const I4 IBuff    = (K * NTotList + IExch) * NJ + J;
+                haloPut(&LocBuff(IBuff * Slots), Val);
              });
       } else {
          OMEGA_SCOPE(LocIndexH, LocList.IndexH);
@@ -444,9 +488,7 @@ class Halo {
                for (int J = 0; J < NJ; ++J) {
                   const I4 IBuff    = (K * LocList.NTot + IExch) * NJ + J;
                   const ValType Val = Array(K, LocIndexH(IExch), J);
-                  HaloBufReal RVal;
-                  memcpy(&RVal, &Val, sizeof(ValType));
-                  LocBuffH(IBuff) = RVal;
+                  haloPut(&LocBuffH(IBuff * Slots), Val);
                }
             }
          }
@@ -460,6 +502,8 @@ class Halo {
    ) {
 
       using ValType = typename T::non_const_value_type;
+
+      constexpr int Slots = haloSlots<ValType>();
 
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].SendLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
@@ -480,10 +524,8 @@ class Halo {
              {NL, NK, NTotList, NJ},
              KOKKOS_LAMBDA(int L, int K, int IExch, int J) {
                 const ValType Val = Array(L, K, LocIndex(IExch), J);
-                HaloBufReal RVal;
-                memcpy(&RVal, &Val, sizeof(ValType));
-                const I4 IBuff = ((L * NK + K) * NTotList + IExch) * NJ + J;
-                LocBuff(IBuff) = RVal;
+                const I4 IBuff    = ((L * NK + K) * NTotList + IExch) * NJ + J;
+                haloPut(&LocBuff(IBuff * Slots), Val);
              });
       } else {
          OMEGA_SCOPE(LocIndexH, LocList.IndexH);
@@ -496,9 +538,7 @@ class Halo {
                      const I4 IBuff =
                          ((L * NK + K) * NTotList + IExch) * NJ + J;
                      const ValType Val = Array(L, K, LocIndexH(IExch), J);
-                     HaloBufReal RVal;
-                     memcpy(&RVal, &Val, sizeof(ValType));
-                     LocBuffH(IBuff) = RVal;
+                     haloPut(&LocBuffH(IBuff * Slots), Val);
                   }
                }
             }
@@ -513,6 +553,8 @@ class Halo {
    ) {
 
       using ValType = typename T::non_const_value_type;
+
+      constexpr int Slots = haloSlots<ValType>();
 
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].SendLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
@@ -534,11 +576,9 @@ class Halo {
              {NM, NL, NK, NTotList, NJ},
              KOKKOS_LAMBDA(int M, int L, int K, int IExch, int J) {
                 const ValType Val = Array(M, L, K, LocIndex(IExch), J);
-                HaloBufReal RVal;
-                memcpy(&RVal, &Val, sizeof(ValType));
                 const I4 IBuff =
                     (((M * NL + L) * NK + K) * NTotList + IExch) * NJ + J;
-                LocBuff(IBuff) = RVal;
+                haloPut(&LocBuff(IBuff * Slots), Val);
              });
       } else {
          OMEGA_SCOPE(LocIndexH, LocList.IndexH);
@@ -553,9 +593,7 @@ class Halo {
                             (((M * NL + L) * NK + K) * NTotList + IExch) * NJ +
                             J;
                         const ValType Val = Array(M, L, K, LocIndexH(IExch), J);
-                        HaloBufReal RVal;
-                        memcpy(&RVal, &Val, sizeof(ValType));
-                        LocBuffH(IBuff) = RVal;
+                        haloPut(&LocBuffH(IBuff * Slots), Val);
                      }
                   }
                }
@@ -577,6 +615,8 @@ class Halo {
 
       using ValType = typename T::non_const_value_type;
 
+      constexpr int Slots = haloSlots<ValType>();
+
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].RecvLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
 
@@ -585,21 +625,17 @@ class Halo {
          OMEGA_SCOPE(LocBuff, Neighbors[CurNeighbor].RecvBuffer);
          parallelFor(
              {LocList.NTot}, KOKKOS_LAMBDA(int IExch) {
-                const I4 IArr          = LocIndex(IExch);
-                const HaloBufReal RVal = LocBuff(IExch);
-                ValType Val;
-                memcpy(&Val, &RVal, sizeof(ValType));
-                Array(IArr) = Val;
+                const I4 IArr     = LocIndex(IExch);
+                const ValType Val = haloGet<ValType>(&LocBuff(IExch * Slots));
+                Array(IArr)       = Val;
              });
       } else {
          OMEGA_SCOPE(LocIndexH, LocList.IndexH);
          OMEGA_SCOPE(LocBuffH, Neighbors[CurNeighbor].RecvBufferH);
          for (int IExch = 0; IExch < LocList.NTot; ++IExch) {
-            const I4 IArr          = LocIndexH(IExch);
-            const HaloBufReal RVal = LocBuffH(IExch);
-            ValType Val;
-            memcpy(&Val, &RVal, sizeof(ValType));
-            Array(IArr) = Val;
+            const I4 IArr     = LocIndexH(IExch);
+            const ValType Val = haloGet<ValType>(&LocBuffH(IExch * Slots));
+            Array(IArr)       = Val;
          }
       }
    }
@@ -612,6 +648,8 @@ class Halo {
 
       using ValType = typename T::non_const_value_type;
 
+      constexpr int Slots = haloSlots<ValType>();
+
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].RecvLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
 
@@ -623,24 +661,20 @@ class Halo {
 
          parallelFor(
              {LocList.NTot, NJ}, KOKKOS_LAMBDA(int IExch, int J) {
-                const I4 IBuff         = IExch * NJ + J;
-                const I4 IArr          = LocIndex(IExch);
-                const HaloBufReal RVal = LocBuff(IBuff);
-                ValType Val;
-                memcpy(&Val, &RVal, sizeof(ValType));
-                Array(IArr, J) = Val;
+                const I4 IBuff    = IExch * NJ + J;
+                const I4 IArr     = LocIndex(IExch);
+                const ValType Val = haloGet<ValType>(&LocBuff(IBuff * Slots));
+                Array(IArr, J)    = Val;
              });
       } else {
          OMEGA_SCOPE(LocIndexH, LocList.IndexH);
          OMEGA_SCOPE(LocBuffH, Neighbors[CurNeighbor].RecvBufferH);
          for (int IExch = 0; IExch < LocList.NTot; ++IExch) {
             for (int J = 0; J < NJ; ++J) {
-               const I4 IBuff         = IExch * NJ + J;
-               const I4 IArr          = LocIndexH(IExch);
-               const HaloBufReal RVal = LocBuffH(IBuff);
-               ValType Val;
-               memcpy(&Val, &RVal, sizeof(ValType));
-               Array(IArr, J) = Val;
+               const I4 IBuff    = IExch * NJ + J;
+               const I4 IArr     = LocIndexH(IExch);
+               const ValType Val = haloGet<ValType>(&LocBuffH(IBuff * Slots));
+               Array(IArr, J)    = Val;
             }
          }
       }
@@ -653,6 +687,8 @@ class Halo {
    ) {
 
       using ValType = typename T::non_const_value_type;
+
+      constexpr int Slots = haloSlots<ValType>();
 
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].RecvLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
@@ -668,11 +704,9 @@ class Halo {
 
          parallelFor(
              {NK, NTotList, NJ}, KOKKOS_LAMBDA(int K, int IExch, int J) {
-                const I4 IBuff         = (K * NTotList + IExch) * NJ + J;
-                const I4 IArr          = LocIndex(IExch);
-                const HaloBufReal RVal = LocBuff(IBuff);
-                ValType Val;
-                memcpy(&Val, &RVal, sizeof(ValType));
+                const I4 IBuff    = (K * NTotList + IExch) * NJ + J;
+                const I4 IArr     = LocIndex(IExch);
+                const ValType Val = haloGet<ValType>(&LocBuff(IBuff * Slots));
                 Array(K, IArr, J) = Val;
              });
       } else {
@@ -681,11 +715,10 @@ class Halo {
          for (int K = 0; K < NK; ++K) {
             for (int IExch = 0; IExch < LocList.NTot; ++IExch) {
                for (int J = 0; J < NJ; ++J) {
-                  const I4 IBuff         = (K * LocList.NTot + IExch) * NJ + J;
-                  const I4 IArr          = LocIndexH(IExch);
-                  const HaloBufReal RVal = LocBuffH(IBuff);
-                  ValType Val;
-                  memcpy(&Val, &RVal, sizeof(ValType));
+                  const I4 IBuff = (K * LocList.NTot + IExch) * NJ + J;
+                  const I4 IArr  = LocIndexH(IExch);
+                  const ValType Val =
+                      haloGet<ValType>(&LocBuffH(IBuff * Slots));
                   Array(K, IArr, J) = Val;
                }
             }
@@ -700,6 +733,8 @@ class Halo {
    ) {
 
       using ValType = typename T::non_const_value_type;
+
+      constexpr int Slots = haloSlots<ValType>();
 
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].RecvLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
@@ -717,11 +752,9 @@ class Halo {
          parallelFor(
              {NL, NK, NTotList, NJ},
              KOKKOS_LAMBDA(int L, int K, int IExch, int J) {
-                const I4 IBuff = ((L * NK + K) * NTotList + IExch) * NJ + J;
-                const I4 IArr  = LocIndex(IExch);
-                const HaloBufReal RVal = LocBuff(IBuff);
-                ValType Val;
-                memcpy(&Val, &RVal, sizeof(ValType));
+                const I4 IBuff    = ((L * NK + K) * NTotList + IExch) * NJ + J;
+                const I4 IArr     = LocIndex(IExch);
+                const ValType Val = haloGet<ValType>(&LocBuff(IBuff * Slots));
                 Array(L, K, IArr, J) = Val;
              });
       } else {
@@ -733,10 +766,9 @@ class Halo {
                   for (int J = 0; J < NJ; ++J) {
                      const I4 IBuff =
                          ((L * NK + K) * NTotList + IExch) * NJ + J;
-                     const I4 IArr          = LocIndexH(IExch);
-                     const HaloBufReal RVal = LocBuffH(IBuff);
-                     ValType Val;
-                     memcpy(&Val, &RVal, sizeof(ValType));
+                     const I4 IArr = LocIndexH(IExch);
+                     const ValType Val =
+                         haloGet<ValType>(&LocBuffH(IBuff * Slots));
                      Array(L, K, IArr, J) = Val;
                   }
                }
@@ -752,6 +784,8 @@ class Halo {
    ) {
 
       using ValType = typename T::non_const_value_type;
+
+      constexpr int Slots = haloSlots<ValType>();
 
       OMEGA_SCOPE(LocList, Neighbors[CurNeighbor].RecvLists[CurElem]);
       OMEGA_SCOPE(LocNeighbor, Neighbors[CurNeighbor]);
@@ -772,10 +806,8 @@ class Halo {
              KOKKOS_LAMBDA(int M, int L, int K, int IExch, int J) {
                 const I4 IBuff =
                     (((M * NL + L) * NK + K) * NTotList + IExch) * NJ + J;
-                const I4 IArr          = LocIndex(IExch);
-                const HaloBufReal RVal = LocBuff(IBuff);
-                ValType Val;
-                memcpy(&Val, &RVal, sizeof(ValType));
+                const I4 IArr     = LocIndex(IExch);
+                const ValType Val = haloGet<ValType>(&LocBuff(IBuff * Slots));
                 Array(M, L, K, IArr, J) = Val;
              });
       } else {
@@ -789,10 +821,9 @@ class Halo {
                         const I4 IBuff =
                             (((M * NL + L) * NK + K) * NTotList + IExch) * NJ +
                             J;
-                        const I4 IArr          = LocIndexH(IExch);
-                        const HaloBufReal RVal = LocBuffH(IBuff);
-                        ValType Val;
-                        memcpy(&Val, &RVal, sizeof(ValType));
+                        const I4 IArr = LocIndexH(IExch);
+                        const ValType Val =
+                            haloGet<ValType>(&LocBuffH(IBuff * Slots));
                         Array(M, L, K, IArr, J) = Val;
                      }
                   }
@@ -841,6 +872,7 @@ class Halo {
          }
          TotSize *= Array.extent(NDims - 1);
       }
+      TotSize *= haloSlots<typename T::non_const_value_type>();
 
       // If the Array is in device memory space, the buffer pack and unpack
       // functions will use device buffers
