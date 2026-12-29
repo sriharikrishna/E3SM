@@ -44,7 +44,9 @@ test with a switch log. For each step size e the driver reports:
 - how many discrete switches flipped relative to the base run.
 
 The switches are the convective trigger (N^2 below `TriggerBVF`, counted only
-when vertical mixing is on), the KPP boundary-layer index, and the sign of the
+when vertical mixing is on and, with KPP, only below the boundary layer, where
+convective mixing acts), the KPP boundary-layer index used by each step
+(including the first, computed from the initial state), and the sign of the
 normal velocity, which sets the upwind direction. The driver repeats the base
 run and checks that its J and switches are identical. It also reports how many
 N^2 values sit exactly at the convective trigger: idealized cases with uniform
@@ -68,6 +70,7 @@ AD:
   Taylor: true               # Suite mode: Taylor tests (default: reverse only)
   MaxTracers: 1000           # Suite mode: tracers used as controls
   DirPerLoss: false          # Suite mode, ThreeD: a new direction per loss
+  TaylorTable: false         # Suite mode: log every Taylor step
 ```
 
 With `Check: Suite` the driver runs a suite of per-control gradient checks.

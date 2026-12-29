@@ -54,6 +54,8 @@
 //               loss (default false: one direction per control)
 //   YInvariant: Tracer family on a planar mesh whose tracers do not vary in
 //               y (merry_go_round): shape directions keep the mirror ties
+//   TaylorTable: Suite mode: also log every Taylor step (J(e) - J0, the
+//               remainder, the central difference) (default false)
 //
 //===----------------------------------------------------------------------===//
 
@@ -423,8 +425,9 @@ void restoreState(const StateRefs &S, const Checkpoint &C) {
 // perturbed run with the base run counts the switches the perturbation
 // flipped; a Taylor test is meaningful only where none flipped.
 //   Conv:   N^2 < convective TriggerBVF, per cell and layer (only when
-//           vertical mixing is applied)
-//   OSBL:   KPP boundary-layer index, per cell
+//           vertical mixing is applied, and with KPP only below the
+//           boundary layer, where convective mixing acts)
+//   OSBL:   KPP boundary-layer index used by the step, per cell
 // (The FCT limiter factors are not logged: they are internal to the
 // advection term.)
 //   Upwind: sign of the normal velocity, per edge and layer (a kink of the
@@ -565,7 +568,23 @@ void fctSwitchHook(I4 L, const TracerHorzAdvOnCell &Adv,
    }
 }
 
-void captureSwitches(Switches &Sw) {
+// KPP boundary-layer index of the owned cells (empty without KPP). It is
+// computed at the end of a step (prepareNextStep) for the next one.
+std::vector<int> osblIndex() {
+   std::vector<int> V;
+   auto *KPP = KPPMix::getInstance();
+   if (KPP && KPP->Enabled && KPP->OSBLDepthIndex.size() > 0) {
+      auto Idx = createHostMirrorCopy(KPP->OSBLDepthIndex);
+      for (I4 I = 0; I < cellLayers().NOwned; ++I)
+         V.push_back(Idx(I));
+   }
+   return V;
+}
+
+// Switches of the step just taken; Osbl is the KPP index that step used
+// (osblIndex before the step). Convective mixing is computed at the end of
+// the step and acts only below the KPP boundary layer (K > Osbl + 1).
+void captureSwitches(Switches &Sw, const std::vector<int> &Osbl) {
    const LayerRange CL = cellLayers(), EL = edgeLayers();
    auto *VM         = VertMix::getInstance();
    const auto &Conv = VM->ComputeVertMixConv;
@@ -577,8 +596,9 @@ void captureSwitches(Switches &Sw) {
       const PassiveReal Trig = passive(Conv.ConvTriggerBVF);
       for (I4 I = 0; I < CL.NOwned; ++I)
          for (I4 K = CL.MinLayer(I); K <= CL.MaxLayer(I); ++K) {
-            Sw.Conv.push_back(N2(I, K).getValue() < Trig);
-            Sw.ConvTies += (N2(I, K).getValue() == Trig);
+            const bool Gate = Osbl.empty() || K > Osbl[I] + 1;
+            Sw.Conv.push_back(Gate && N2(I, K).getValue() < Trig);
+            Sw.ConvTies += Gate && N2(I, K).getValue() == Trig;
          }
    }
    // Shear-mixing regime of the smoothed Richardson number on the active
@@ -594,12 +614,7 @@ void captureSwitches(Switches &Sw) {
             Sw.Shear.push_back(V <= 0 ? 0 : (V < RiCrit ? 1 : 2));
          }
    }
-   auto *KPP = KPPMix::getInstance();
-   if (KPP && KPP->Enabled && KPP->OSBLDepthIndex.size() > 0) {
-      auto Idx = createHostMirrorCopy(KPP->OSBLDepthIndex);
-      for (I4 I = 0; I < CL.NOwned; ++I)
-         Sw.OSBL.push_back(Idx(I));
-   }
+   Sw.OSBL.insert(Sw.OSBL.end(), Osbl.begin(), Osbl.end());
    auto U =
        createHostMirrorCopy(OceanState::getDefault()->getNormalVelocity(0));
    for (I4 I = 0; I < EL.NOwned; ++I)
@@ -658,6 +673,7 @@ struct ADConfig {
    std::string Family = "Auto"; // Suite mode: SW | Tracer | ThreeD
    bool YInvariant    = false;  // Tracer family: tracers constant in y
    bool DirPerLoss    = false;  // ThreeD family: a direction per loss
+   bool TaylorTable   = false;  // Suite mode: log every Taylor step
 };
 
 ADConfig readADConfig() {
@@ -689,6 +705,8 @@ ADConfig readADConfig() {
       ADC.get("YInvariant", C.YInvariant);
    if (ADC.existsVar("DirPerLoss"))
       ADC.get("DirPerLoss", C.DirPerLoss);
+   if (ADC.existsVar("TaylorTable"))
+      ADC.get("TaylorTable", C.TaylorTable);
    if (C.Check != "Single" && C.Check != "Suite")
       ABORT_ERROR("ADDriver: unknown Check {}", C.Check);
    if (C.Loss != "SshSquared" && C.Loss != "TracerContent" &&
@@ -1030,7 +1048,10 @@ std::vector<PassiveReal> primalRunV(const Problem &P, PassiveReal Eps,
    }
    if (Sw)
       Sw->clear();
-   ActiveLog  = (Sw && FCTLogOn) ? Sw : nullptr;
+   ActiveLog = (Sw && FCTLogOn) ? Sw : nullptr;
+   std::vector<int> Osbl; // KPP index used by the next step
+   if (Sw)
+      Osbl = osblIndex();
    bool AnyTI = false;
    for (const auto &L : P.Losses)
       AnyTI |= L.TimeIntegrated();
@@ -1043,8 +1064,10 @@ std::vector<PassiveReal> primalRunV(const Problem &P, PassiveReal Eps,
       }
       TimeInstant Time = Clk->getCurrentTime();
       Stepper->doStep(State, Time);
-      if (Sw)
-         captureSwitches(*Sw);
+      if (Sw) {
+         captureSwitches(*Sw, Osbl);
+         Osbl = osblIndex();
+      }
       if (AnyTI) {
          const auto L = lossVector(P, false, true);
          for (size_t I = 0; I < L.size(); ++I)
@@ -1391,8 +1414,9 @@ PassiveReal adjointRun(const Problem &P, PassiveReal PrimalSec) {
 //  the loss CorrMix (departure from the relation) and the tied control
 //  (both tracers along the relation).
 // Limitations: one direction per control (shared by all losses unless
-// DirPerLoss), no vertical-FCT switch log, switches sampled once per step,
-// NSteps from the AD group for every task.
+// DirPerLoss), no vertical-FCT switch log, switches of the explicit
+// tendencies (upwind direction, FCT) sampled once per step, NSteps from the
+// AD group for every task.
 
 enum class LogMode { None, FCT, Vert };
 
@@ -1887,6 +1911,27 @@ void runCase(Problem &P, const std::string &Family, const std::string &Case,
                   Tag, Ctls[Ic].Name, Ctls[Ic].DirName, P.Losses[Lk].Name,
                   V.Status, V0.Status, V.Slope, V.FdRel, V.Central, V.Sigma,
                   NSwE, Eps.size(), G[Ic][Lk]);
+         if (P.Cfg.TaylorTable) {
+            const PassiveReal Gd = G[Ic][Lk];
+            for (size_t I = 0; I < Eps.size(); ++I) {
+               std::string Cd = "-";
+               for (size_t K = 0; K < Jm.size(); ++K)
+                  if (CEps[K] == Eps[I])
+                     Cd = fmt::format(
+                         "{:.3e}",
+                         std::abs((Jv[I] - Jm[K]) / (2 * Eps[I]) - Gd) /
+                             std::abs(Gd));
+               LOG_INFO("ADDriver: ADCHECK TAYLOR {} control={} dir={} "
+                        "loss={} eps={:.1e} dJ={:.6e} rem={:.3e} "
+                        "rem/(e g)={:.3e} central={} switched={}",
+                        Tag, Ctls[Ic].Name, Ctls[Ic].DirName, P.Losses[Lk].Name,
+                        Eps[I], Jv[I] - J0[Lk],
+                        std::abs(Jv[I] - J0[Lk] - Eps[I] * Gd),
+                        std::abs(Jv[I] - J0[Lk] - Eps[I] * Gd) /
+                            std::abs(Eps[I] * Gd),
+                        Cd, SE[I] ? 1 : 0);
+            }
+         }
       }
    }
 }
