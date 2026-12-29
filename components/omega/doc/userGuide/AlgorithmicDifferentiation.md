@@ -268,4 +268,9 @@ order), and that is enough to move the Stock limiter factors to the other
 side of a kink. In forward mode on 4 tasks, tracer-control gradients of the
 baroclinic channel and of an icosahedral correlated-tracers case differed
 between CPU and GPU by up to 8% with Stock and agreed to 5e-8 with Band.
-Use Band when gradients are compared across back ends.
+Over 29 three-dimensional tasks with FCT, 94 of 337 Taylor-tested gradients
+differed between CPU and GPU by more than 1e-6 with Stock and 40 with Band,
+while the Taylor tests passed as often (296 with Band, 293 with Stock). Most
+of the remaining differences are in the RK4 baroclinic channel, whose initial
+velocity is zero; they do not depend on the FCT rule. Use Band when gradients
+are compared across back ends.
