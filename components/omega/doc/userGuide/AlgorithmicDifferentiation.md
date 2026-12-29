@@ -143,6 +143,14 @@ Limitations:
   ThreeD task can therefore depend on round-off in the base state (for
   example, differ between CPU and GPU) without being flagged;
 - no vertical-FCT switch log;
+- frazil: formation is differentiated (the polynomial GSW routines are
+  templates) in double precision; in single precision its GSW calls stay in
+  plain double and its derivative is cut. The melt equilibrium uses the exact
+  GSW routines in plain double (the ice Gibbs function is complex valued), and
+  the derivative of its ice fraction is attached by central differences of
+  that computation, so it carries a central-difference error (in a
+  single-column melt test every initial-temperature Taylor test passed with
+  a second-order remainder);
 - `NSteps` is the same for every task.
 
 The AD builds trap floating-point exceptions (divide by zero, invalid,

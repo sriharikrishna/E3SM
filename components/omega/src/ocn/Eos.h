@@ -744,7 +744,8 @@ class Teos10Eos {
 
    /// Ice potential temperature [degC] from potential enthalpy [J/kg].
    /// Polynomial and coefficients from the GSW Oceanographic Toolbox.
-   static KOKKOS_FUNCTION double calcPtFromPotEnthalpyIcePoly(double H) {
+   template <typename Scalar>
+   static KOKKOS_FUNCTION Scalar calcPtFromPotEnthalpyIcePoly(Scalar H) {
       return 2.533588268773218e2 +
              H * (2.594351081876611e-3 +
                   H * (1.765077810213815e-8 +
@@ -757,8 +758,9 @@ class Teos10Eos {
 
    /// Ice potential enthalpy [J/kg] from potential temperature [degC].
    /// Polynomial and iteration from the GSW Oceanographic Toolbox.
-   static KOKKOS_FUNCTION double calcPotEnthalpyFromPtIcePoly(double Pt) {
-      double H =
+   template <typename Scalar>
+   static KOKKOS_FUNCTION Scalar calcPotEnthalpyFromPtIcePoly(Scalar Pt) {
+      Scalar H =
           -3.333601570157700e5 +
           Pt * (2.096693916810367e3 +
                 Pt * (3.687110754043292 +
@@ -768,13 +770,13 @@ class Teos10Eos {
                                         Pt * (-1.701786588412454e-10 +
                                               Pt * -7.667191301635057e-13))))));
 
-      double Deriv = calcPtFromPotEnthalpyIcePolyDeriv(H);
+      Scalar Deriv = calcPtFromPotEnthalpyIcePolyDeriv(H);
       for (int I = 0; I < 5; ++I) {
-         const double Old = H;
-         const double F   = calcPtFromPotEnthalpyIcePoly(Old) - Pt;
+         const Scalar Old = H;
+         const Scalar F   = calcPtFromPotEnthalpyIcePoly(Old) - Pt;
          H                = Old - F / Deriv;
-         Deriv            = calcPtFromPotEnthalpyIcePolyDeriv(0.5 * (H + Old));
-         H                = Old - F / Deriv;
+         Deriv = calcPtFromPotEnthalpyIcePolyDeriv<Scalar>(0.5 * (H + Old));
+         H     = Old - F / Deriv;
       }
       return H;
    }
@@ -941,13 +943,18 @@ class Teos10Eos {
 
    /// Equilibrium salinity, conservative temperature and ice mass fraction
    /// from bulk salinity [g/kg], potential enthalpy [J/kg] and pressure [Pa].
+   template <typename Scalar>
    static KOKKOS_FUNCTION void
-   calcFrazilPropertiesPotentialPoly(double SaBulk, double HBulk, double P,
-                                     double &SaFinal, double &CtFinal,
-                                     double &WIceFinal) {
+   calcFrazilPropertiesPotentialPoly(Scalar SaBulk, Scalar HBulk, Scalar P,
+                                     Scalar &SaFinal, Scalar &CtFinal,
+                                     Scalar &WIceFinal) {
+      // Local copies: an active Scalar binds constants by reference, which
+      // static members do not support in device code
+      constexpr double Cp0     = GswCp0;
+      constexpr double Invalid = GswInvalidValue;
       if (!Math::isfinite(SaBulk) || !Math::isfinite(HBulk) ||
           !Math::isfinite(P)) {
-         SaFinal = CtFinal = WIceFinal = GswInvalidValue;
+         SaFinal = CtFinal = WIceFinal = Invalid;
          return;
       }
       constexpr double F[] = {
@@ -975,21 +982,21 @@ class Teos10Eos {
           1.506847628109789e4,  -4.584670946447444e4, 1.596119496322347e4,
           -6.338852410446789e4, 8.951570926106525e4};
 
-      const double Pdbar = P * 1.0e-4;
-      double CtFreezing, CtSa, HIce, HIceSa;
+      const Scalar Pdbar = P * 1.0e-4;
+      Scalar CtFreezing, CtSa, HIce, HIceSa;
       calcFrazilFreezingPoly(SaBulk, Pdbar, false, CtFreezing, CtSa);
-      const double Func0 = HBulk - GswCp0 * CtFreezing;
+      const Scalar Func0 = HBulk - Cp0 * CtFreezing;
       if (Func0 >= 0.0) {
          SaFinal   = SaBulk;
-         CtFinal   = HBulk / GswCp0;
+         CtFinal   = HBulk / Cp0;
          WIceFinal = 0.0;
          return;
       }
 
-      const double X = SaBulk * 1e-2;
-      const double Y = Func0 / 3e5;
-      const double Z = Pdbar * 1e-4;
-      double W =
+      const Scalar X = SaBulk * 1e-2;
+      const Scalar Y = Func0 / 3e5;
+      const Scalar Z = Pdbar * 1e-4;
+      Scalar W =
           Y *
           (F[0] + X * (F[1] + X * (F[2] + X * (F[3] + X * (F[4] + F[5] * X)))) +
            Y * (F[6] + X * (F[7] + X * (F[8] + X * (F[9] + F[10] * X))) +
@@ -1002,15 +1009,15 @@ class Teos10Eos {
                 Z * (F[30] + X * (F[31] + F[32] * X) +
                      Y * (F[33] + F[34] * X + F[35] * Y))));
       if (!Math::isfinite(W) || W > 0.9) {
-         SaFinal = CtFinal = WIceFinal = GswInvalidValue;
+         SaFinal = CtFinal = WIceFinal = Invalid;
          return;
       }
-      double Sa = SaBulk / (1.0 - W);
+      Scalar Sa = SaBulk / (1.0 - W);
       calcFrazilFreezingPoly(Sa, Pdbar, false, CtFreezing, CtSa);
       calcFrazilFreezingPoly(Sa, Pdbar, true, HIce, HIceSa);
-      double Func     = HBulk - (1.0 - W) * GswCp0 * CtFreezing - W * HIce;
-      const double Xa = Sa * 1e-2;
-      const double MeanDeriv =
+      Scalar Func     = HBulk - (1.0 - W) * Cp0 * CtFreezing - W * HIce;
+      const Scalar Xa = Sa * 1e-2;
+      const Scalar MeanDeriv =
           G[0] + Xa * (G[1] + Xa * (G[2] + Xa * (G[3] + G[4] * Xa))) +
           W * (Xa * (G[5] + Xa * (G[6] + G[7] * Xa)) +
                W * (Xa * (G[8] + G[9] * Xa) +
@@ -1025,15 +1032,15 @@ class Teos10Eos {
                     W * (G[27] + G[28] * W)));
       W -= Func / MeanDeriv;
       if (!Math::isfinite(W) || W >= 1.0) {
-         SaFinal = CtFinal = WIceFinal = GswInvalidValue;
+         SaFinal = CtFinal = WIceFinal = Invalid;
          return;
       }
       Sa = SaBulk / (1.0 - W);
       calcFrazilFreezingPoly(Sa, Pdbar, false, CtFreezing, CtSa);
       calcFrazilFreezingPoly(Sa, Pdbar, true, HIce, HIceSa);
-      const double Deriv = GswCp0 * CtFreezing - HIce -
-                           Sa * (GswCp0 * CtSa + W * HIceSa / (1.0 - W));
-      int Iterations     = 3;
+      const Scalar Deriv =
+          Cp0 * CtFreezing - HIce - Sa * (Cp0 * CtSa + W * HIceSa / (1.0 - W));
+      int Iterations = 3;
       if (W >= 0.0 && W <= 0.20 && Sa > 15.0 && Sa < 60.0 && Pdbar <= 3000.0)
          Iterations = 1;
       else if (W >= 0.0 && W <= 0.85 && Sa > 0.0 && Sa < 120.0 &&
@@ -1044,17 +1051,17 @@ class Teos10Eos {
             calcFrazilFreezingPoly(Sa, Pdbar, false, CtFreezing, CtSa);
             calcFrazilFreezingPoly(Sa, Pdbar, true, HIce, HIceSa);
          }
-         Func = HBulk - (1.0 - W) * GswCp0 * CtFreezing - W * HIce;
+         Func = HBulk - (1.0 - W) * Cp0 * CtFreezing - W * HIce;
          W -= Func / Deriv;
          if (!Math::isfinite(W) || W > 0.9) {
-            SaFinal = CtFinal = WIceFinal = GswInvalidValue;
+            SaFinal = CtFinal = WIceFinal = Invalid;
             return;
          }
          Sa = SaBulk / (1.0 - W);
       }
       if (W < 0.0) {
          SaFinal   = SaBulk;
-         CtFinal   = HBulk / GswCp0;
+         CtFinal   = HBulk / Cp0;
          WIceFinal = 0.0;
       } else {
          SaFinal = Sa;
@@ -1063,7 +1070,7 @@ class Teos10Eos {
       }
       if (!Math::isfinite(SaFinal) || !Math::isfinite(CtFinal) ||
           !Math::isfinite(WIceFinal)) {
-         SaFinal = CtFinal = WIceFinal = GswInvalidValue;
+         SaFinal = CtFinal = WIceFinal = Invalid;
       }
    }
 
@@ -1947,12 +1954,13 @@ class Teos10Eos {
 
    /// GSW ct_freezing_poly (Ice = false) or pot_enthalpy_ice_freezing_poly
    /// (Ice = true) and their Sa derivatives, with sea pressure P in dbar.
-   static KOKKOS_FUNCTION void calcFrazilFreezingPoly(double Sa, double P,
-                                                      bool Ice, double &Value,
-                                                      double &SaDeriv) {
-      const double S = Sa * 1e-2;
-      const double X = Kokkos::sqrt(S);
-      const double Z = P * 1e-4;
+   template <typename Scalar>
+   static KOKKOS_FUNCTION void calcFrazilFreezingPoly(Scalar Sa, Scalar P,
+                                                      bool Ice, Scalar &Value,
+                                                      Scalar &SaDeriv) {
+      const Scalar S = Sa * 1e-2;
+      const Scalar X = Kokkos::sqrt(S);
+      const Scalar Z = P * 1e-4;
       Value = Ice ? calcFreezingPoly<FreezingPolyIce>(S, X, Z, &SaDeriv)
                   : calcFreezingPoly<FreezingPolyCt>(S, X, Z, &SaDeriv);
    }
@@ -2005,7 +2013,8 @@ class Teos10Eos {
       return G.real();
    }
 
-   static KOKKOS_FUNCTION double calcPtFromPotEnthalpyIcePolyDeriv(double H) {
+   template <typename Scalar>
+   static KOKKOS_FUNCTION Scalar calcPtFromPotEnthalpyIcePolyDeriv(Scalar H) {
       return 2.594351081876611e-3 +
              H * (3.530155620427630e-8 +
                   H * (2.330421169287162e-13 +

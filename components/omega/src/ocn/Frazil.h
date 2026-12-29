@@ -22,6 +22,24 @@
 
 namespace OMEGA {
 
+/// Scalar type of the frazil formation GSW calls (polynomial, templated): Real
+/// in a double-precision CoDiPack build, so frazil formation is
+/// differentiated, plain double otherwise (the GSW port is double precision)
+#if defined(USE_CODIPACK) && !defined(OMEGA_SINGLE_PRECISION)
+using FrazilGswReal = Real;
+#else
+using FrazilGswReal = double;
+#endif
+
+/// Converts a Real to FrazilGswReal (keeps the derivative when they agree)
+KOKKOS_INLINE_FUNCTION FrazilGswReal toFrazilGsw(const Real &X) {
+#if defined(USE_CODIPACK) && !defined(OMEGA_SINGLE_PRECISION)
+   return X;
+#else
+   return static_cast<double>(passive(X));
+#endif
+}
+
 enum class FrazilType {
    FixedPropertyFrazil, ///< fixed-property frazil option
    TeosFrazil           ///< TEOS frazil option
@@ -147,6 +165,55 @@ class FrazilMelt {
    // layer mass fraction limit parameter (set in config)
    Real LayerMassFracMax;
 
+   /// Ice mass fraction left by the exact GSW melt equilibrium, from absolute
+   /// salinity, conservative temperature, pressure [Pa], ice mass fraction and
+   /// ice potential enthalpy (GSW's failure sentinel if it fails)
+   static KOKKOS_FUNCTION double meltIceFraction(double Sa, double Ct,
+                                                 double PPa, double WIhIn,
+                                                 double PotEnthalpyIce) {
+      const double Pt0Ice =
+          Teos10Eos::calcPtFromPotEnthalpyIcePoly(PotEnthalpyIce);
+      const double TIce = Teos10Eos::calcTFromPt0Ice(Pt0Ice, PPa);
+      double SANew      = Sa;
+      double CTNew      = Ct;
+      double WIhOut     = WIhIn;
+      Teos10Eos::calcMeltingIceIntoSeawater(Sa, Ct, PPa, WIhIn, TIce, SANew,
+                                            CTNew, WIhOut);
+      return WIhOut;
+   }
+
+#ifdef USE_CODIPACK
+   /// AD: zero-valued linear term carrying the derivative of meltIceFraction
+   /// at X0 (the values of X), by central differences of the double
+   /// computation (one-sided where a perturbed call fails)
+   static KOKKOS_FUNCTION Real meltIceFractionLinear(const Real (&X)[5],
+                                                     const double (&X0)[5],
+                                                     double F0) {
+      // step scales: g/kg, degC, Pa, ice mass fraction, J/kg
+      constexpr double Scale[5] = {1.0, 1.0, 1.0e4, 1.0e-3, 1.0e5};
+      Real Lin                  = 0.0_Real;
+      for (int I = 0; I < 5; ++I) {
+         const double H = 1.0e-6 * Kokkos::fmax(Kokkos::fabs(X0[I]), Scale[I]);
+         double Xp[5], Xm[5];
+         for (int J = 0; J < 5; ++J)
+            Xp[J] = Xm[J] = X0[J];
+         Xp[I] += H;
+         Xm[I] -= H;
+         const double Fp = meltIceFraction(Xp[0], Xp[1], Xp[2], Xp[3], Xp[4]);
+         const double Fm = meltIceFraction(Xm[0], Xm[1], Xm[2], Xm[3], Xm[4]);
+         const bool OkP  = Fp <= Teos10Eos::GswErrorLimit;
+         const bool OkM  = Fm <= Teos10Eos::GswErrorLimit;
+         const double D  = OkP && OkM ? (Fp - Fm) / (2.0 * H)
+                           : OkP      ? (Fp - F0) / H
+                           : OkM      ? (F0 - Fm) / H
+                                      : 0.0;
+         if (Kokkos::isfinite(D))
+            Lin += static_cast<PassiveReal>(D) * (X[I] - passive(X[I]));
+      }
+      return Lin;
+   }
+#endif
+
    //   The functor for FrazilMelt takes as inputs:
    //   the local ocean layer state (AbsSalinity, ConservTemp, Pressure in Pa,
    //   PseudoThickness),
@@ -191,25 +258,19 @@ class FrazilMelt {
       // 2. we calculate the (mass- and energy-conserving) ocean layer evolution
       // ... how much (pure) ice does this layer melt?
 
-      // AD-PASSIVE: the GSW (Teos10Eos) calls below take plain double, so
-      // every Real passed through passive() loses its derivative. Frazil
-      // derivatives are therefore incomplete under CoDiPack until these are
-      // called with Real (the ported Teos10Eos routines are templates).
+      // The exact GSW (Teos10Eos) calls take plain double (the ice Gibbs
+      // function is complex valued); under CoDiPack the derivative of the
+      // result is attached below (meltIceFractionLinear).
       const double SA_d = static_cast<double>(passive(AbsSalinity));
       const double CT_d = static_cast<double>(passive(ConservTemp));
       // Preserve the original Real-precision conversion to GSW's dbar input.
       const double PPa_d =
           static_cast<double>(passive(Pressure * Pa2Db)) * 1.0e4;
-      const double WIhIn_d  = static_cast<double>(passive(NewLayerIceFraction));
-      const double Pt0Ice_d = Teos10Eos::calcPtFromPotEnthalpyIcePoly(
-          static_cast<double>(passive(PotEnthalpyIce)));
-      const double TIce_d = Teos10Eos::calcTFromPt0Ice(Pt0Ice_d, PPa_d);
-      double SANew_d      = SA_d;
-      double CTNew_d      = CT_d;
-      double WIhOut_d     = WIhIn_d;
-
-      Teos10Eos::calcMeltingIceIntoSeawater(SA_d, CT_d, PPa_d, WIhIn_d, TIce_d,
-                                            SANew_d, CTNew_d, WIhOut_d);
+      const double WIhIn_d = static_cast<double>(passive(NewLayerIceFraction));
+      const double PotEnthalpyIce_d =
+          static_cast<double>(passive(PotEnthalpyIce));
+      const double WIhOut_d =
+          meltIceFraction(SA_d, CT_d, PPa_d, WIhIn_d, PotEnthalpyIce_d);
 
       // GSW marks all three of its failure exits with the same sentinel. The
       // ct < ctf exit is reachable in normal operation because the caller
@@ -232,8 +293,16 @@ class FrazilMelt {
          Kokkos::abort("FrazilMelt: invalid equilibrium");
       }
 
-      const Real WIhOut = static_cast<Real>(
+      Real WIhOut = static_cast<Real>(
           WIhOut_d); // by def 0<= WIhOut <= 1 ; above checksfor invalid values
+#ifdef USE_CODIPACK
+      {
+         const Real X[5] = {AbsSalinity, ConservTemp, Pressure * Pa2Db * 1.0e4,
+                            NewLayerIceFraction, PotEnthalpyIce};
+         const double X0[5] = {SA_d, CT_d, PPa_d, WIhIn_d, PotEnthalpyIce_d};
+         WIhOut += meltIceFractionLinear(X, X0, WIhOut_d);
+      }
+#endif
 
       // 3. we calculate the mass fraction of the frazil (pure) ice that was
       // melted - limited by a total mass limit of 0.1h
@@ -291,23 +360,21 @@ class FrazilFormation {
       Real SolidEnthalpy  = 0.0_Real;
       Real LiquidEnthalpy = 0.0_Real;
 
-      double SANew_d = 0.0;
-      double CTNew_d = 0.0;
-      double WIh_d   = 0.0;
+      FrazilGswReal SANew_d = 0.0;
+      FrazilGswReal CTNew_d = 0.0;
+      FrazilGswReal WIh_d   = 0.0;
 
-      // AD-PASSIVE: derivatives are cut here (GSW takes plain double); see the
-      // note above calcPtFromPotEnthalpyIcePoly.
       Teos10Eos::calcFrazilPropertiesPotentialPoly(
-          static_cast<double>(passive(AbsSalinity)),
-          static_cast<double>(passive(Cp0Sw * ConservTemp)),
-          static_cast<double>(passive(Pressure * Pa2Db)) * 1.0e4, SANew_d,
+          toFrazilGsw(AbsSalinity), toFrazilGsw(Cp0Sw * ConservTemp),
+          FrazilGswReal(toFrazilGsw(Pressure * Pa2Db) * 1.0e4), SANew_d,
           CTNew_d, WIh_d);
 
       // GSW flags out-of-domain input (w_Ih > 0.9) by setting all three outputs
       // to GSW_INVALID_VALUE; the LayerMassFracMax clamp below would otherwise
       // hide it.
       if (!Math::isfinite(SANew_d) || !Math::isfinite(CTNew_d) ||
-          !Math::isfinite(WIh_d) || WIh_d > Teos10Eos::GswErrorLimit) {
+          !Math::isfinite(WIh_d) ||
+          WIh_d > FrazilGswReal(Teos10Eos::GswErrorLimit)) {
          Kokkos::printf("FrazilFormation: invalid equilibrium for "
                         "AbsSalinity=%g, ConservTemp=%g, Pressure=%g, "
                         "PseudoThickness=%g\n",
@@ -316,7 +383,7 @@ class FrazilFormation {
          Kokkos::abort("FrazilFormation: invalid equilibrium");
       }
 
-      const double PTNew_d = Teos10Eos::calcPtFromCt(SANew_d, CTNew_d);
+      const FrazilGswReal PTNew_d = Teos10Eos::calcPtFromCt(SANew_d, CTNew_d);
 
       AbsSalinityNew = static_cast<Real>(SANew_d);
       ConservTempNew = static_cast<Real>(CTNew_d);
